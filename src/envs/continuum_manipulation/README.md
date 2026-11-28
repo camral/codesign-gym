@@ -24,7 +24,9 @@ Use Python 3.11–3.13. The `continuum` extra currently uses an SSH Git pin for
 Newton Cosserat; the installing account needs access to that repository.
 The existing Newton pin is `b3528c6` (1.9.0.dev0), with Warp 1.19+, JAX 0.10+,
 and SoRoMoX 0.6.0. [Cosserat PR #94](https://github.com/phi-lab-research/newton-cosserat/pull/94) updates the mimic-joint API
-and MuJoCo Warp 4 derivative calls. Its full immutable revision is declared
+and MuJoCo Warp 4 derivative calls, and migrates contact-force readback to
+Newton's standard buffers. It also adapts Kamino's Jacobian layout and joint-limit
+interface. Its full immutable revision is declared
 in `pyproject.toml`.
 
 From the Co-Design Gym repository root:
