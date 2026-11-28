@@ -1,4 +1,4 @@
-"""Immutable, serializable settings for the experimental manipulation benchmarks."""
+"""Immutable, serializable settings for the manipulation benchmarks."""
 
 import hashlib
 import importlib.metadata
@@ -69,10 +69,10 @@ class SceneConfig:
     object_faces: int = 1000
     object_height: float = 0.12
     object_mass: float = 0.05
-    object_xy: tuple[float, float] = (0.24, 0.0)
-    start_half_width: tuple[float, float] = (0.04, 0.08)
-    goal_xy: tuple[float, float] = (0.24, 0.18)
-    goal_half_width: tuple[float, float] = (0.04, 0.04)
+    object_pose: tuple[float, float, float] = (0.24, 0.0, 0.0)  # x, y (m), yaw (rad)
+    start_half_width: tuple[float, float, float] = (0.04, 0.08, math.pi)
+    goal_pose: tuple[float, float, float] = (0.24, 0.18, 0.0)
+    goal_half_width: tuple[float, float, float] = (0.04, 0.04, math.pi)
     table_half_extents: tuple[float, float] = (0.8, 0.65)
     table_center: tuple[float, float] = (0.25, 0.0)
     friction: float = 0.8
@@ -108,7 +108,7 @@ class Config:
     scene: SceneConfig = field(default_factory=SceneConfig)
     physics: PhysicsConfig = field(default_factory=PhysicsConfig)
     objective: ObjectiveConfig = field(default_factory=ObjectiveConfig)
-    version: str = "experimental-1"
+    version: str = "development-2"
 
     def __post_init__(self):
         m, p, o, t, s = (
@@ -214,15 +214,15 @@ class Config:
         if t.orientation_tolerance is not None and not 0 < t.orientation_tolerance <= math.pi:
             raise ValueError("orientation_tolerance must be in (0, pi]")
         for value in (
-            s.object_xy,
+            s.object_pose,
             s.start_half_width,
-            s.goal_xy,
+            s.goal_pose,
             s.goal_half_width,
-            s.table_half_extents,
-            s.table_center,
         ):
-            if len(value) != 2:
-                raise ValueError("scene horizontal coordinates must have two entries")
+            if len(value) != 3:
+                raise ValueError("scene poses and half widths require x, y, yaw entries")
+        if len(s.table_half_extents) != 2 or len(s.table_center) != 2:
+            raise ValueError("table coordinates require two entries")
         if min(*s.table_half_extents) <= 0 or min(*s.start_half_width, *s.goal_half_width) < 0:
             raise ValueError("invalid scene extents")
         if (

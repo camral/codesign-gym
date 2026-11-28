@@ -22,12 +22,12 @@ def test_tendon_boundaries_and_joint_crossings():
 
 def test_native_batch_matches_independent_worlds_and_partial_reset():
     pytest.importorskip("newton_cosserat")
-    from envs.continuum_manipulation.backend import ContinuumBatch
+    from envs.continuum_manipulation.backend import ContinuumSoftRobotBatch
 
     device = os.environ.get("CONTINUUM_TEST_DEVICE", "cpu")
     designs = demo_designs()
-    batch = ContinuumBatch(designs, device=device)
-    refs = [ContinuumBatch([d], device=device) for d in designs]
+    batch = ContinuumSoftRobotBatch(designs, device=device)
+    refs = [ContinuumSoftRobotBatch([d], device=device) for d in designs]
     np.testing.assert_array_equal(np.diff(batch.coordinate_offsets), [18, 36, 37])
     np.testing.assert_array_equal(np.diff(batch.actuator_offsets), [2, 3, 4])
     assert batch.model.world_count == batch.solver.instance_count == 3

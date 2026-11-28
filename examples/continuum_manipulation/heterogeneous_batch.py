@@ -6,7 +6,7 @@ import json
 
 import numpy as np
 
-from envs.continuum_manipulation.backend import ContinuumBatch
+from envs.continuum_manipulation.backend import ContinuumSoftRobotBatch
 from envs.continuum_manipulation.morphology import demo_designs
 
 
@@ -16,7 +16,7 @@ def main():
     parser.add_argument("--steps", type=int, default=100)
     parser.add_argument("--dt", type=float, default=0.001)
     args = parser.parse_args()
-    batch = ContinuumBatch(demo_designs(), device=args.device, dt=args.dt)
+    batch = ContinuumSoftRobotBatch(demo_designs(), device=args.device, dt=args.dt)
     initial = batch.snapshot()
     batch.set_tensions([[0.4, 0.1], [0.3, 0.1, 0.2], [0.2, 0.1, 0.3, 0.1]])
     batch.step(args.steps)

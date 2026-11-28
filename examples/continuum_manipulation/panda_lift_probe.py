@@ -134,6 +134,9 @@ def main():
     parser.add_argument("--hold-force", type=float, default=30.0)
     parser.add_argument("--seed", type=int, default=6000)
     parser.add_argument("--output", default="continuum-panda-lift.json")
+    parser.add_argument(
+        "--image", action="store_true", help="Render terminal states with Newton RTX"
+    )
     args = parser.parse_args()
     c = Config(
         morphology=MorphologyConfig(soft_modules=5, tendon_capacity=20),
@@ -141,7 +144,7 @@ def main():
     )
     c = replace(
         c,
-        scene=replace(c.scene, object_xy=(0.54, 0.0)),
+        scene=replace(c.scene, object_pose=(0.54, 0.0, 0.0)),
         physics=replace(c.physics, dt=args.dt, collision_spacing=args.spacing),
     )
     env = ContinuumManipulationVectorEnv(c, num_envs=3, device=args.device)
@@ -163,7 +166,10 @@ def main():
         "stiffness_scales": SCALES,
     }
     write_report(args.output, report, replay)
-    Image.fromarray(render_replay(c, replay)).save(Path(args.output).with_suffix(".png"))
+    if args.image:
+        Image.fromarray(render_replay(env.backend, replay)).save(
+            Path(args.output).with_suffix(".png")
+        )
     print(
         [(r["success"], r["maximum_lift"], r["maximum_hold"]) for r in report["episodes"]],
         flush=True,

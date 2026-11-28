@@ -38,15 +38,7 @@ class Metrics:
 
 
 def material_metrics(design, density):
-    volumes = np.array(
-        [
-            np.pi
-            * s.length
-            * (s.radius_start**2 + s.radius_start * s.radius_end + s.radius_end**2)
-            / 3
-            for s in design.segments
-        ]
-    )
+    volumes = np.array([s.volume for s in design.segments])
     rigid = np.array([s.rigid for s in design.segments])
     return {
         "soft_volume": float(volumes[~rigid].sum()),

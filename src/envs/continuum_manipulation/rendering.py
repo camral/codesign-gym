@@ -1,114 +1,95 @@
-"""Diagnostic rendering of a physics snapshot; never advances the simulation."""
+"""Newton RTX presentation of the simulator's model and body poses."""
 
 import numpy as np
+import warp as wp
+from newton.viewer import ViewerRTX
 
 
-def render_replay(config, replay):
-    """Render each lane's first terminal frame, before its subsequent autoreset."""
-    from matplotlib.backends.backend_agg import FigureCanvasAgg
-    from matplotlib.figure import Figure
-    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
-    from scipy.spatial.transform import Rotation
+class Renderer:
+    """Own a native viewer; recreate it when a reset changes the model."""
 
-    from .scene import bunny_mesh
-
-    if config.scene.object_kind != "bunny":
-        raise ValueError("this close-up replay renderer requires the bunny fixture")
-    mesh, _ = bunny_mesh(config.scene.object_height, config.scene.object_faces)
-    count = min(len(replay[0]["first_episode"]), 3)
-    figure = Figure(figsize=(5 * count, 5), dpi=120)
-    canvas = FigureCanvasAgg(figure)
-    for lane in range(count):
-        frames = [f for f in replay if f["first_episode"][lane]]
-        frame = frames[-1]
-        xyz, pose = frame["centerlines"][lane], frame["object_pose"][lane]
-        vertices = Rotation.from_quat(pose[3:]).apply(np.asarray(mesh.vertices)) + pose[:3]
-        ax = figure.add_subplot(1, count, lane + 1, projection="3d")
-        ax.plot(*xyz.T, linewidth=5, color="#df5937", label="Backbone")
-        ax.scatter(*xyz[0], s=65, color="#777777", label="Wrist attachment")
-        ax.add_collection3d(
-            Poly3DCollection(
-                vertices[np.asarray(mesh.indices).reshape(-1, 3)], facecolor="#607b9b", linewidths=0
+    def __init__(self, backend, *, human=False, width=960, height=540):
+        self.model = backend.model
+        try:
+            self.viewer = ViewerRTX(
+                width=width,
+                height=height,
+                headless=not human,
+                async_rendering=False,
+                environment="studio",
+                render_settings={
+                    "omni:rtx:rendermode": ("token", "PathTracing"),
+                    "omni:rtx:pt:samplesPerPixel": ("uint", 32),
+                    "omni:rtx:pt:samplesPerIteration": ("int", 32),
+                    "omni:rtx:pt:denoising:enabled": ("bool", False),
+                    "omni:rtx:post:aa:op": ("int", 0),
+                    "omni:rtx:dlss:frameGeneration": ("bool", False),
+                },
             )
+        except ImportError as exc:
+            raise ImportError(
+                "Continuum rendering requires codesign-gym[continuum-manipulation-rtx] "
+                "and an RTX-capable NVIDIA GPU with a working driver."
+            ) from exc
+        try:
+            self.viewer.show_ui = False
+            self._set_scene(lane=0)
+        except Exception:
+            self.viewer.close()
+            raise
+
+    def _set_scene(self, lane):
+        # ViewerRTX builds its visible geometry on the first frame. Reloading
+        # the model rebuilds that geometry when selecting a different world.
+        self.viewer.set_model(self.model)
+        self.viewer.set_world_offsets((0, 0, 0))
+        self.viewer.set_visible_worlds([lane])
+        self.lane = lane
+        eye = np.array([1.12, -1.10, 0.85])
+        target = np.array([0.28, 0.015, 0.27])
+        direction = (target - eye) / np.linalg.norm(target - eye)
+        self.viewer.set_camera(
+            wp.vec3(*eye),
+            pitch=float(np.rad2deg(np.arcsin(direction[2]))),
+            yaw=float(np.rad2deg(np.arctan2(direction[1], direction[0]))),
         )
-        ax.add_collection3d(
-            Poly3DCollection(
-                [[[0.38, -0.20, 0], [0.65, -0.20, 0], [0.65, 0.12, 0], [0.38, 0.12, 0]]],
-                facecolor="#cccccc",
-                alpha=0.25,
-            )
-        )
-        ax.set(
-            xlim=(0.38, 0.65),
-            ylim=(-0.20, 0.12),
-            zlim=(0, 0.40),
-            xlabel="x (m)",
-            ylabel="y (m)",
-            zlabel="z (m)",
-            title=f"Lane {lane}: {frame['hold'][lane]:.2f} s continuous hold",
-        )
-        ax.set_box_aspect((0.27, 0.32, 0.40))
-        ax.view_init(elev=20, azim=-55)
-    canvas.draw()
-    return np.asarray(canvas.buffer_rgba())[:, :, :3].copy()
+
+    def frame(self, state, time=0.0, *, lane=0):
+        if not 0 <= lane < self.model.world_count:
+            raise ValueError("render lane is outside the batch")
+        if lane != self.lane:
+            self._set_scene(lane)
+        self.viewer.begin_frame(float(time))
+        self.viewer.log_state(state)
+        self.viewer.end_frame()
+        return self.viewer.get_frame().numpy().copy()
+
+    def close(self):
+        self.viewer.close()
 
 
 def render(env):
-    from matplotlib.backends.backend_agg import FigureCanvasAgg
-    from matplotlib.figure import Figure
-    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
-    from scipy.spatial.transform import Rotation
+    renderer = getattr(env, "_renderer", None)
+    if renderer is None or renderer.model is not env.backend.model:
+        if renderer is not None:
+            renderer.close()
+        env._renderer = Renderer(env.backend, human=env.render_mode == "human")
+    frame = env._renderer.frame(env.backend.state, np.max(env.tasks.time))
+    return None if env.render_mode == "human" else frame
 
-    b, c = env.backend, env.config
-    lines = b.render_geometry()
-    poses, _, _ = b.measurements()
-    figure = Figure(figsize=(6 * min(env.num_envs, 3), 5), dpi=100)
-    canvas = FigureCanvasAgg(figure)
-    for i in range(min(env.num_envs, 3)):
-        ax = figure.add_subplot(1, min(env.num_envs, 3), i + 1, projection="3d")
-        xyz = lines[i]
-        ax.plot(*xyz.T, linewidth=5, color="#df5937")
-        if c.scene.object_kind == "bunny":
-            from .scene import bunny_mesh
 
-            mesh, _ = bunny_mesh(c.scene.object_height, c.scene.object_faces)
-            vertices = (
-                Rotation.from_quat(poses[i, 3:]).apply(np.asarray(mesh.vertices)) + poses[i, :3]
-            )
-            faces = vertices[np.asarray(mesh.indices).reshape(-1, 3)]
-            ax.add_collection3d(Poly3DCollection(faces, facecolor="#607b9b", linewidths=0))
-        else:
-            ax.scatter(*poses[i, :3], s=300, color="#607b9b")
-        if c.robot.arm_enabled:
-            bodies = b.state.body_q.numpy()[b.body_world == i][:7, :3] - [
-                0,
-                b.offsets[i],
-                0,
-            ]
-            ax.plot(*bodies.T, linewidth=8, color="#8d9298")
-        ax.scatter(*env.goals[i, :3], marker="x", color="green", s=100)
-        ax.set(
-            xlim=(-0.2, 0.65),
-            ylim=(-0.4, 0.4),
-            zlim=(0, 1),
-            xlabel="x (m)",
-            ylabel="y (m)",
-            zlabel="z (m)",
-            title=f"Lane {i}",
-        )
-        ax.set_box_aspect((0.85, 0.8, 1))
-    canvas.draw()
-    rgb = np.asarray(canvas.buffer_rgba())[:, :, :3].copy()
-    if env.render_mode == "human":
-        import matplotlib.pyplot as plt
-
-        if not hasattr(env, "_display"):
-            env._display = plt.subplots()
-        figure, ax = env._display
-        ax.clear()
-        ax.imshow(rgb)
-        ax.axis("off")
-        figure.canvas.draw_idle()
-        plt.pause(0.001)
-        return None
-    return rgb
+def render_replay(backend, replay):
+    """Render each lane's first terminal state from recorded native body poses."""
+    if not replay or any("body_q" not in frame for frame in replay):
+        raise ValueError("RTX replay requires body_q from evaluate(..., diagnostics=True)")
+    renderer = Renderer(backend)
+    state = backend.model.state()
+    images = []
+    try:
+        for lane in range(backend.count):
+            terminal = next(frame for frame in reversed(replay) if frame["first_episode"][lane])
+            state.body_q.assign(terminal["body_q"])
+            images.append(renderer.frame(state, terminal["elapsed_time"][lane], lane=lane))
+    finally:
+        renderer.close()
+    return np.concatenate(images, axis=1)

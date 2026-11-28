@@ -2,13 +2,19 @@
 
 from collections.abc import Sequence
 
+import jax
+import newton
 import numpy as np
+import warp as wp
+from newton_cosserat.gvs import add_gvs
+from newton_cosserat.solvers import SolverGVS
 
-from .morphology import Design, make_robot
+from .compiler import make_robot
+from .morphology import Design
 
 
-class ContinuumBatch:
-    """Free-space integration fixture; no task, object, contact, or rigid arm yet.
+class ContinuumSoftRobotBatch:
+    """Free-space dynamics for a heterogeneous batch of continuum soft robots.
 
     Simulation state and commands use Cosserat's packed buffers. Only explicit
     snapshots transfer state to the host. All worlds advance in one solver call.
@@ -28,11 +34,6 @@ class ContinuumBatch:
             raise ValueError("dt must be finite and positive")
         for design in designs:
             design.validate()
-        import jax
-        import newton
-        import warp as wp
-        from newton_cosserat.gvs import add_gvs
-        from newton_cosserat.solvers import SolverGVS
 
         self.designs = tuple(designs)
         self.dt = float(dt)
@@ -89,7 +90,6 @@ class ContinuumBatch:
     def step(self, steps: int = 1) -> None:
         if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1:
             raise ValueError("steps must be a positive integer")
-        import warp as wp
 
         with wp.ScopedDevice(self.model.device):
             for _ in range(steps):
@@ -100,7 +100,6 @@ class ContinuumBatch:
 
     def reset(self, mask: Sequence[bool] | None = None) -> None:
         """Restore selected lanes and zero their commands; topology is unchanged."""
-        import warp as wp
 
         selected = np.ones(len(self.robots), dtype=bool) if mask is None else np.asarray(mask)
         if selected.dtype != np.bool_ or selected.shape != (len(self.robots),):

@@ -33,6 +33,8 @@ def embodiment_space(config: Config):
     return spaces.Dict(
         {
             "segment_kind": ints(2, (s,)),
+            "section_kind": ints(2, (s,)),  # circular, rectangular, elliptical
+            "section_aspect_ratio": floats(4, (s,)),
             "connection_kind": ints(1, (s,)),
             "connection_axis": ints(2, (s,)),
             "segment_length": floats(max(m.max_soft_length, m.max_rigid_length), (s,)),
@@ -58,6 +60,7 @@ def base_embodiment(config: Config):
     for i in range(m.soft_modules):
         s = 2 * i + 1
         e["segment_kind"][s] = 1
+        e["section_aspect_ratio"][s] = 1
         e["segment_length"][s] = min(0.10, m.max_length / m.soft_modules, m.max_soft_length)
         e["segment_radius_start"][s] = np.clip(0.012, m.min_radius, m.max_radius)
         e["segment_radius_end"][s] = np.clip(0.010, m.min_radius, m.max_radius)
@@ -112,6 +115,8 @@ def decode(value, config: Config) -> Decoded:
             if any(
                 e[key][slot] != 0
                 for key in (
+                    "section_kind",
+                    "section_aspect_ratio",
                     "connection_kind",
                     "connection_axis",
                     "segment_length",
@@ -142,6 +147,12 @@ def decode(value, config: Config) -> Decoded:
             and modulus != 0
         ):
             raise ValueError("invalid modulus for segment kind")
+        section = ("circular", "rectangular", "elliptical")[int(e["section_kind"][slot])]
+        aspect = float(e["section_aspect_ratio"][slot])
+        if not 0.25 <= aspect <= 4 or (section == "circular" and aspect != 1):
+            raise ValueError("invalid section aspect ratio")
+        if min(r0, r1) * aspect < m.min_radius or max(r0, r1) * aspect > m.max_radius:
+            raise ValueError("secondary section dimension outside physical bounds")
         connection = int(e["connection_kind"][slot])
         axis = int(e["connection_axis"][slot])
         if (not segments and connection) or (not connection and axis):
@@ -154,6 +165,8 @@ def decode(value, config: Config) -> Decoded:
                 modulus if kind == 1 else m.min_modulus,
                 kind == 2,
                 "revolute_" + "xyz"[axis] if connection else "fixed",
+                section,
+                aspect,
             )
         )
     if sum(s.length for s in segments) > m.max_length:
@@ -187,7 +200,7 @@ def decode(value, config: Config) -> Decoded:
                 (starts[j + 1], segments[j].radius_end),
             ):
                 point = offset + (end - offset) * (u - starts[a]) / span
-                if np.linalg.norm(point) >= radius:
+                if not segments[j].contains(point, radius):
                     raise ValueError("explicit tendon route leaves section")
         tendons.append(Tendon(a, b, tuple(offset), tuple(end)))
     design = Design(tuple(segments), tuple(tendons))
@@ -223,6 +236,7 @@ def sample_valid_embodiment(config: Config, rng=None):
     for s in range(m.slots):
         if s % 2 == 0 and rng.random() < 0.4:
             e["segment_kind"][s] = 2
+            e["section_aspect_ratio"][s] = 1
             e["segment_length"][s] = rng.uniform(0.25, 1.0) * min(0.04, m.max_rigid_length)
             e["segment_radius_start"][s] = e["segment_radius_end"][s] = np.clip(
                 0.012, m.min_radius, m.max_radius
@@ -233,6 +247,16 @@ def sample_valid_embodiment(config: Config, rng=None):
                 rng.uniform(np.log(m.min_modulus), np.log(m.max_modulus))
             )
     active = np.flatnonzero(e["segment_kind"])
+    for s in active:
+        e["section_kind"][s] = rng.integers(3)
+        if e["section_kind"][s]:
+            low = max(
+                0.75, m.min_radius / min(e["segment_radius_start"][s], e["segment_radius_end"][s])
+            )
+            high = min(
+                1.25, m.max_radius / max(e["segment_radius_start"][s], e["segment_radius_end"][s])
+            )
+            e["section_aspect_ratio"][s] = rng.uniform(low, high)
     for s in active[1:]:
         if rng.random() < 0.25:
             e["connection_kind"][s], e["connection_axis"][s] = 1, rng.integers(3)

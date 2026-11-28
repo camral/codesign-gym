@@ -140,7 +140,7 @@ def test_contact_batch_reset_topology_and_autoreset(mode, monkeypatch):
     ref.step(actions[1:])
     before = deepcopy(env._last_observation)
     changed = sample_valid_embodiment(c, 2)
-    import envs.continuum_manipulation.runtime_batch as runtime
+    import envs.continuum_manipulation.vector_env as runtime
 
     def failed_build(*args, **kwargs):
         raise RuntimeError("model construction failed")
@@ -187,6 +187,7 @@ def test_joint_boundary_sensors_and_tendon_virtual_work():
     c = small_config(observation=ObservationConfig(mode="pose_sensors"))
     e = base_embodiment(c)
     e["segment_kind"][2] = 2
+    e["section_aspect_ratio"][2] = 1
     e["segment_length"][2] = 0.03
     e["segment_radius_start"][2] = e["segment_radius_end"][2] = 0.01
     e["connection_kind"][2] = 1
@@ -317,7 +318,7 @@ def test_panda_drives_settle_without_spurious_mount_or_shoulder_loads():
     c = small_config(robot=RobotSetupConfig(True, asset_directory, home))
     c = replace(
         c,
-        scene=replace(c.scene, object_xy=(0.7, 0.4), settle_time=0),
+        scene=replace(c.scene, object_pose=(0.7, 0.4, 0.0), settle_time=0),
         task=replace(c.task, horizon=0.5),
     )
     env = ContinuumManipulationVectorEnv(c, device=os.environ.get("CONTINUUM_TEST_DEVICE", "cpu"))
@@ -342,7 +343,7 @@ def test_loaded_robot_contact_and_overflow_are_explicit(monkeypatch):
     c = small_config()
     c = replace(
         c,
-        scene=replace(c.scene, object_height=0.03, object_xy=(0.021, 0), settle_time=0),
+        scene=replace(c.scene, object_height=0.03, object_pose=(0.021, 0, 0.0), settle_time=0),
     )
     b = ManipulationBatch(
         [decode(base_embodiment(c), c)],
@@ -372,7 +373,7 @@ def test_loaded_robot_contact_and_overflow_are_explicit(monkeypatch):
 
     c = replace(
         c,
-        scene=replace(c.scene, settle_time=0.03, object_xy=(0.24, 0)),
+        scene=replace(c.scene, settle_time=0.03, object_pose=(0.24, 0, 0.0)),
         physics=replace(c.physics, contact_capacity=1),
     )
     env = ContinuumManipulationVectorEnv(c, device=os.environ.get("CONTINUUM_TEST_DEVICE", "cpu"))

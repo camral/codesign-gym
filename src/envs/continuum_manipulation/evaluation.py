@@ -73,6 +73,7 @@ def evaluate(env, policy, *, designs=None, seeds=None, trajectory=False, diagnos
             if diagnostics:
                 # Explicit privileged replay only; never added to actor inputs.
                 replay[-1].update(
+                    body_q=env.backend.state.body_q.numpy().copy(),
                     centerlines=np.stack(env.backend.render_geometry()),
                     object_com=env.backend.measurements()[1].copy(),
                     object_contact_forces=env.backend.object_contact_forces.copy(),

@@ -56,11 +56,11 @@ The full documentation is in [`docs/`](docs/index.md):
 | [Ball Catcher](src/envs/ball_catcher/README.md) | `BallCatcher-Pitch`, `-Arc`, `-Fielding` | Arm link geometry | Catch a thrown ball |
 | [Solar Panel Cleaner](src/envs/panel_cleaner/README.md) | `SolarCleaner-Reach`, `-Stability`, `-Traverse` | Leg and arm link geometry | Walk to panels and clean them |
 | [Truck Unloading Line](src/envs/truck_unload/README.md) | `TruckUnload-Single`, `-Multi` | Column and arm lengths of each robot | Unload and stack boxes |
+| [Continuum manipulation](src/envs/continuum_manipulation/README.md) | `ContinuumManipulation-<LiftFixed/LiftVaried/PickPlace><State/Sensors>` (6 ids) | Serial soft/rigid body, tendons, passive joints, and pose sensors | Lift or pick-and-place |
 | [Grasping Small Objects](src/envs/nerograsp/README.md) | `NeroGrasp-<Object>` (13 ids) | Fingertip meshes | Grasp and lift small objects |
 | [Shape-shifting Hand: Rotate](src/envs/rotate_in_hand/README.md) | `RotateInHand-Cube` | Pad heights, finger spacing and width | Turn an object to goal angles |
 | [Shape-shifting Hand: Pick Up](src/envs/hand_pick_up/README.md) | `HandPickUp-Cube`, `-Hammer`, `-SmallHammer` | Pad heights, finger spacing and width | Lift and turn an object |
 | [Soft Walker](src/envs/soft_walker/ENVIRONMENT.md) | `SoftWalker-<Model>[Stairs\|Gaps]` (15 ids) | Material and actuation of each cell | Walk forward |
-| [Continuum manipulation](src/envs/continuum_manipulation/README.md) | `ContinuumManipulation-<LiftFixed/LiftVaried/PickPlace><State/Sensors>` (6 ids) | Serial soft/rigid body, tendons, passive joints, and pose sensors | Lift or pick-and-place (experimental) |
 
 **Reframed** (known RL tasks with a hidden design problem)
 

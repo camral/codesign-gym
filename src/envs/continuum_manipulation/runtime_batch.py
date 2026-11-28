@@ -1,23 +1,24 @@
 """Native heterogeneous GVS/contact simulation, shared by all Gym lanes."""
 
+import jax
+import newton
 import numpy as np
+import warp as wp
+from newton.solvers import SolverMuJoCo, SolverSemiImplicit
+from newton.solvers.experimental.coupled import SolverCoupled
+from newton_cosserat.contacts import PointContactParameters
+from newton_cosserat.gvs import add_gvs
+from newton_cosserat.gvs.kinematics import GVSKinematics
+from newton_cosserat.solvers import SolverCoupledSAP, SolverGVS
 from scipy.spatial.transform import Rotation
 
+from .arm_catalog import EFFORT, panda_builder
 from .compiler import compile_robot
 from .scene import add_scene
 
 
 class ManipulationBatch:
     def __init__(self, decoded, config, device="cpu"):
-        import jax
-        import newton
-        import warp as wp
-        from newton.solvers import SolverMuJoCo, SolverSemiImplicit
-        from newton.solvers.experimental.coupled import SolverCoupled
-        from newton_cosserat.contacts import PointContactParameters
-        from newton_cosserat.gvs import add_gvs
-        from newton_cosserat.gvs.kinematics import GVSKinematics
-        from newton_cosserat.solvers import SolverCoupledSAP, SolverGVS
 
         self.decoded, self.config, self.device = tuple(decoded), config, device
         self.count = len(decoded)
@@ -27,6 +28,7 @@ class ManipulationBatch:
         self.object_bodies, self.table_shapes, self.mappings = [], [], []
         self.arm_q, self.arm_v, arm_bodies, arm_joints = [], [], [], []
         self.robots, self.asset_manifest = [], {}
+        arm_shapes = []
         dev = wp.get_device(device)
         with (
             jax.default_device(
@@ -37,8 +39,6 @@ class ManipulationBatch:
             builder = newton.ModelBuilder()
             arm = None
             if config.robot.arm_enabled:
-                from .arm_catalog import panda_builder
-
                 arm, tool, self.asset_manifest["arm"] = panda_builder(
                     config.robot.asset_directory, config.robot.home_joint_positions
                 )
@@ -56,7 +56,9 @@ class ManipulationBatch:
                         len(builder.joint_q),
                         len(builder.joint_qd),
                     )
+                    shape_start = len(builder.shape_body)
                     builder.add_builder(arm, xform=placement)
+                    arm_shapes.extend(range(shape_start, len(builder.shape_body)))
                     arm_bodies.extend(range(b0, len(builder.body_q)))
                     arm_joints.extend(range(j0, len(builder.joint_type)))
                     self.arm_q.append(np.arange(q0, q0 + 7))
@@ -93,7 +95,7 @@ class ManipulationBatch:
                     self_collision_filter_length=2
                     * (
                         config.physics.collision_spacing
-                        + 2 * max(max(s.radius_start, s.radius_end) for s in design.design.segments)
+                        + 2 * max(s.envelope_radius for s in design.design.segments)
                     ),
                     coupling_abscissae=[
                         0.0,
@@ -101,6 +103,7 @@ class ManipulationBatch:
                     ],
                     cfg=builder.ShapeConfig(mu=config.scene.friction),
                     has_shape_collision=True,
+                    color=(0.85, 0.25, 0.07),
                 )
                 self.mappings.append(mapping)
                 if arm is not None:
@@ -116,7 +119,7 @@ class ManipulationBatch:
                         )
                         for j in range(count):
                             start = distance + j * segment.length / count
-                            if start < overlap + max(segment.radius_start, segment.radius_end):
+                            if start < overlap + segment.envelope_radius:
                                 attachment_shapes.append(
                                     int(mapping.collision_shape_indices.flat[sample])
                                 )
@@ -173,6 +176,7 @@ class ManipulationBatch:
                         ),
                         bodies=tuple(arm_bodies),
                         joints=tuple(arm_joints),
+                        shapes=tuple(arm_shapes),
                     )
                 )
             entries.append(
@@ -252,6 +256,18 @@ class ManipulationBatch:
             self.last_arm_torques = np.zeros((self.count, 7))
             self.arm_saturation = np.zeros((self.count, 7), bool)
             self.commands = np.zeros((self.count, config.morphology.tendon_capacity + 7))
+            self.arm_q = np.asarray(self.arm_q, dtype=int).reshape(self.count, -1)
+            self.arm_v = np.asarray(self.arm_v, dtype=int).reshape(self.count, -1)
+            self.tendon_world = np.repeat(
+                np.arange(self.count), [len(d.tendon_slots) for d in decoded]
+            )
+            self.tendon_slot = np.asarray(
+                [slot for d in decoded for slot in d.tendon_slots], dtype=int
+            )
+            self.q_world = np.repeat(np.arange(self.count), np.diff(self.q_offsets))
+            self.v_world = np.repeat(np.arange(self.count), np.diff(self.v_offsets))
+            self.is_backbone = np.zeros(self.model.body_count + 1, bool)
+            self.is_backbone[list(self.backbone_bodies)] = True
             self.initial = self.capture()
             self.last_status = np.zeros(self.count, dtype=int)
             self.peak_contact_count = np.zeros(self.count, dtype=int)
@@ -272,19 +288,19 @@ class ManipulationBatch:
 
     def restore(self, saved, mask, source=None):
         """Transfer selected lanes, including between differently packed topologies."""
+        if not np.any(mask):
+            return
         source = self if source is None else source
         current = self.capture()
-        for i in np.flatnonzero(mask):
-            for key in ("body_q", "body_qd"):
-                current[key][self.body_world == i] = saved[key][source.body_world == i]
-            if self.config.robot.arm_enabled:
-                current["joint_q"][self.arm_q[i]] = saved["joint_q"][source.arm_q[i]]
-                current["joint_qd"][self.arm_v[i]] = saved["joint_qd"][source.arm_v[i]]
-            for key, a, b in (
-                ("q", self.q_offsets, source.q_offsets),
-                ("v", self.v_offsets, source.v_offsets),
-            ):
-                current[key][a[i] : a[i + 1]] = saved[key][b[i] : b[i + 1]]
+        destination_bodies = np.isin(self.body_world, np.flatnonzero(mask))
+        source_bodies = np.isin(source.body_world, np.flatnonzero(mask))
+        for key in ("body_q", "body_qd"):
+            current[key][destination_bodies] = saved[key][source_bodies]
+        if self.config.robot.arm_enabled:
+            current["joint_q"][self.arm_q[mask]] = saved["joint_q"][source.arm_q[mask]]
+            current["joint_qd"][self.arm_v[mask]] = saved["joint_qd"][source.arm_v[mask]]
+        current["q"][mask[self.q_world]] = saved["q"][mask[source.q_world]]
+        current["v"][mask[self.v_world]] = saved["v"][mask[source.v_world]]
         for key in ("body_q", "body_qd", "joint_q", "joint_qd"):
             if getattr(self.state, key) is not None:
                 getattr(self.state, key).assign(current[key])
@@ -295,8 +311,6 @@ class ManipulationBatch:
                 getattr(self, name)[mask] = getattr(source, name)[mask]
 
     def reset(self, mask, starts):
-        import warp as wp
-
         self.restore(self.initial, mask)
         poses = self.state.body_q.numpy()
         for i in np.flatnonzero(mask):
@@ -316,15 +330,10 @@ class ManipulationBatch:
         self.failure_reason[mask] = ""
 
     def set_actions(self, actions):
-        rows = []
-        for i, d in enumerate(self.decoded):
-            rows.append(actions[i, list(d.tendon_slots)])
-        self.control.gvs.u.assign(np.concatenate(rows))
+        self.control.gvs.u.assign(actions[self.tendon_world, self.tendon_slot])
         self.commands[:] = actions
 
     def step(self, active):
-        import warp as wp
-
         before = self.capture()
         powers = []
         self.gvs.actuation.evaluate(self.state.gvs.q, self.control.gvs.u, cache_geometry=True)
@@ -341,10 +350,9 @@ class ManipulationBatch:
                 self.model.joint_limit_lower.numpy(),
                 self.model.joint_limit_upper.numpy(),
             )
-            for i, vi in enumerate(self.arm_v):
-                targets[self.arm_targets[i]] = lo[vi] + (self.commands[i, -7:] + 1) * 0.5 * (
-                    hi[vi] - lo[vi]
-                )
+            targets[self.arm_targets] = lo[self.arm_v] + (self.commands[:, -7:] + 1) * 0.5 * (
+                hi[self.arm_v] - lo[self.arm_v]
+            )
             self.control.joint_target_q.assign(targets)
         with wp.ScopedDevice(self.device):
             self.state.clear_forces()
@@ -356,8 +364,6 @@ class ManipulationBatch:
         self.last_status = np.where(active, status, self.last_status)
         current = self.capture()
         if self.config.robot.arm_enabled:
-            from .arm_catalog import EFFORT
-
             # Read the actual bounded drive impulses from the shared solve.
             # Re-evaluating an explicit PD law would report a different effort.
             impulses = self.solver.sap.impulses.numpy()[: self.count, self.arm_drive_rows, 2]
@@ -367,17 +373,14 @@ class ManipulationBatch:
             self.arm_saturation[:] = np.abs(self.last_arm_torques) >= EFFORT - 1e-6
             for i, vi in enumerate(self.arm_v):
                 powers[i] = np.r_[powers[i], self.last_arm_torques[i] * current["joint_qd"][vi]]
-        finite = np.array(
-            [
-                all(
-                    np.isfinite(current[k][self.body_world == i]).all()
-                    for k in ("body_q", "body_qd")
-                )
-                and np.isfinite(current["q"][self.q_offsets[i] : self.q_offsets[i + 1]]).all()
-                and np.isfinite(current["v"][self.v_offsets[i] : self.v_offsets[i + 1]]).all()
-                for i in range(self.count)
-            ]
-        )
+        finite = np.ones(self.count, dtype=bool)
+        for key in ("body_q", "body_qd"):
+            dynamic = self.body_world >= 0
+            np.logical_and.at(
+                finite, self.body_world[dynamic], np.isfinite(current[key][dynamic]).all(axis=1)
+            )
+        np.logical_and.at(finite, self.q_world, np.isfinite(current["q"]))
+        np.logical_and.at(finite, self.v_world, np.isfinite(current["v"]))
         valid = finite & (status == 0)
         counts = self.solver.contact_counts.numpy()[: self.count]
         contacts = self.solver.contacts
@@ -423,75 +426,56 @@ class ManipulationBatch:
         return powers, valid
 
     def contacts(self):
-        table, robot, load = (
-            np.zeros(self.count, bool),
-            np.zeros(self.count, bool),
-            np.zeros(self.count),
-        )
+        table, robot = np.zeros(self.count, bool), np.zeros(self.count, bool)
         self.robot_contacts = np.zeros(self.count, bool)
         self.slip_speed = np.zeros(self.count)
-        # Diagnostic force on the object, grouped as table, backbone, and arm.
         self.object_contact_forces = np.zeros((self.count, 3, 3))
         self.object_contact_loads = np.zeros((self.count, 3))
-        endpoint_cache = None
         result = self.solver.contact_results
         if result.batch is None:
-            return table, robot, load
-        forces = result.row_force.numpy()
-        counts = result.row_count.numpy()
-        a, b = result.batch.shape0.numpy(), result.batch.shape1.numpy()
-        for i, obj in enumerate(self.object_bodies):
-            for row in range(int(counts[i])):
-                sa, sb = int(a[i, row]), int(b[i, row])
-                if min(sa, sb) < 0:
-                    continue
-                ba, bb = self.shape_body[sa], self.shape_body[sb]
-                if ba != obj and bb != obj:
-                    continue
-                force = forces[i, row] if bb == obj else -forces[i, row]
-                load[i] += np.linalg.norm(force)
-                other = sa if bb == obj else sb
-                source = (
-                    0
-                    if other == self.table_shapes[i]
-                    else 1
-                    if self.shape_body[other] in self.backbone_bodies
-                    else 2
+            return table, robot, np.zeros(self.count)
+        counts = result.row_count.numpy()[: self.count]
+        a, b = result.batch.shape0.numpy()[: self.count], result.batch.shape1.numpy()[: self.count]
+        valid = (np.arange(a.shape[1])[None, :] < counts[:, None]) & (a >= 0) & (b >= 0)
+        ba, bb = self.shape_body[np.maximum(a, 0)], self.shape_body[np.maximum(b, 0)]
+        objects = np.asarray(self.object_bodies)[:, None]
+        lanes, rows = np.nonzero(valid & ((ba == objects) | (bb == objects)))
+        object_is_b = bb[lanes, rows] == objects[lanes, 0]
+        forces = result.row_force.numpy()[lanes, rows] * np.where(object_is_b, 1, -1)[:, None]
+        magnitudes = np.linalg.norm(forces, axis=1)
+        other = np.where(object_is_b, a[lanes, rows], b[lanes, rows])
+        bodies = self.shape_body[other]
+        on_table = other == np.asarray(self.table_shapes)[lanes]
+        source = np.where(
+            on_table,
+            0,
+            np.where(self.is_backbone[np.where(bodies >= 0, bodies, self.model.body_count)], 1, 2),
+        )
+        np.add.at(self.object_contact_forces, (lanes, source), forces)
+        np.add.at(self.object_contact_loads, (lanes, source), magnitudes)
+        loaded = magnitudes > 1e-6
+        upward = forces[:, 2] > 1e-6
+        np.logical_or.at(table, lanes, loaded & on_table & upward)
+        loaded_robot = loaded & ~on_table & (bodies >= 0)
+        np.logical_or.at(self.robot_contacts, lanes, loaded_robot)
+        np.logical_or.at(robot, lanes, loaded_robot & upward)
+        # Gather just the loaded robot/object rows; evaluate all endpoint velocities together.
+        lanes, rows = lanes[loaded_robot], rows[loaded_robot]
+        if len(lanes):
+            shared = self.solver.sap.velocity.numpy()
+            velocities = []
+            for endpoint in (result.batch.endpoint0, result.batch.endpoint1):
+                ids = endpoint.columns.numpy()[lanes, rows]
+                velocity = shared[lanes[:, None], np.maximum(ids, 0)] * (ids >= 0)
+                velocities.append(
+                    np.einsum("nck,nk->nc", endpoint.jacobian.numpy()[lanes, rows], velocity)
+                    + endpoint.bias.numpy()[lanes, rows]
                 )
-                self.object_contact_forces[i, source] += force
-                self.object_contact_loads[i, source] += np.linalg.norm(force)
-                if np.linalg.norm(force) > 1e-6:
-                    if other == self.table_shapes[i]:
-                        table[i] |= force[2] > 1e-6
-                    elif self.shape_body[other] >= 0:
-                        self.robot_contacts[i] = True
-                        robot[i] |= force[2] > 1e-6
-                        if endpoint_cache is None:
-                            endpoint_cache = [
-                                (
-                                    ep.columns.numpy(),
-                                    ep.jacobian.numpy(),
-                                    ep.bias.numpy(),
-                                )
-                                for ep in (
-                                    result.batch.endpoint0,
-                                    result.batch.endpoint1,
-                                )
-                            ]
-                            shared_velocity = self.solver.sap.velocity.numpy()
-                            normals = result.batch.normal.numpy()
-                        velocities = []
-                        for columns, jacobian, bias in endpoint_cache:
-                            ids = columns[i, row]
-                            used = ids >= 0
-                            velocities.append(
-                                jacobian[i, row][:, used] @ shared_velocity[i, ids[used]]
-                                + bias[i, row]
-                            )
-                        relative = velocities[1] - velocities[0]
-                        tangent = relative - normals[i, row] * np.dot(relative, normals[i, row])
-                        self.slip_speed[i] = max(self.slip_speed[i], np.linalg.norm(tangent))
-        return table, robot, load
+            relative = velocities[1] - velocities[0]
+            normal = result.batch.normal.numpy()[lanes, rows]
+            tangent = relative - normal * np.einsum("nc,nc->n", relative, normal)[:, None]
+            np.maximum.at(self.slip_speed, lanes, np.linalg.norm(tangent, axis=1))
+        return table, robot, self.object_contact_loads.sum(axis=1)
 
     def measurements(self):
         poses = self.state.body_q.numpy()[self.object_bodies].copy()

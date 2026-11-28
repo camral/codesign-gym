@@ -38,6 +38,57 @@ Task predicate tests separately cover throws, interrupted holds, unreleased
 placements, moving objects, successful release, and numerical failure. These
 predicate tests do not constitute a demonstrated physical grasp.
 
+## PR review regression checks
+
+The `development-2` revision adds explicit `(x, y, yaw)` scene poses and solid
+circular, rectangular, and elliptical cross sections. Cross-section family,
+tapered primary dimensions, and aspect ratio are embodiment fields. A mixed
+three-world regression checks native capsule/box/convex-mesh creation, passive
+joint coordinate maps, and stepping. Independent checks cover tapered material
+volume, tendon containment, and independent initial/goal yaw sampling.
+
+CPU and CUDA regression suites each passed 18 tests with the full lift test
+skipped for a separate run. Subsequent CPU checks passed the added native-viewer
+lifecycle test, both observation-mode partial-reset tests after caching sensor
+locations, and an elliptical section with aspect ratio greater than one. That
+brings the unique CPU regression count to 19. Targeted existing-package checks
+passed 63 tests with 2 skips. Ruff, formatting, whitespace, and wheel packaging
+checks passed. The wheel exposes `continuum-manipulation`,
+`continuum-manipulation-cuda13`, and `continuum-manipulation-rtx` extras. Importing
+`codesign_gym` still leaves SoRoMoX and Newton Cosserat unloaded.
+
+Mixed section types exposed a MuJoCo participant shape-layout mismatch. Giving
+the arm participant its explicit arm-shape set fixes this while all scene and
+backbone contacts remain in the shared Cosserat coupler. The asset-backed arm
+attachment and changed-topology continuation checks pass with this change.
+
+Vectorized contact readback matches the previous implementation within 1e-12
+on a deterministic synthetic fixture, including force directions, source loads,
+support flags, and slip. For 128 contact rows per world, a ten-repeat CPU
+microbenchmark measured 1.092 ms versus 0.073 ms for one world and 17.461 ms versus
+0.413 ms for sixteen worlds. These measure contact-summary work on host arrays,
+not complete simulation throughput or GPU-transfer costs. Sensor random draws
+are now batched per lane; their sequence changes from the previous manifest,
+while lane isolation and seeded reproducibility are retained.
+
+Rendering now uses Newton ViewerRTX and native body poses. A real headless
+960×540 RGB frame was rendered on the RTX 5090, and all captured physics state
+arrays were unchanged afterward. A lifecycle regression checks viewer reuse and
+recreation after model changes and scene rebuilding when selecting another
+world. The latter avoids stale visible geometry in the pinned RTX fast path.
+The renderer uses 32 path-tracing samples per frame with denoising and DLSS
+disabled. All three successful terminal grasp states were also rendered and
+visually checked from their recorded native body poses using the revised adapter. Interactive window
+presentation has not been separately exercised in this review run.
+
+The full CUDA lift acceptance test also passed after the review changes in a
+fresh process (412.64 seconds wall time). All three designs completed the
+10 cm lift and 2.5-second continuous hold with zero drops and numerical failures.
+Maximum COM rises were 21.13/21.12/20.75 cm; completion times were
+8.531/8.541/8.563 s, with positive work 28.65/27.61/26.78 J. The test confirmed zero
+aggregate table/arm contact load in recorded holding samples. This repeats the
+fixed-scene fixture using the revised observation maps and contact readback.
+
 ## Physical rollouts
 
 Three heterogeneous three-module bunny scenes completed a 0.2-second sensor-mode

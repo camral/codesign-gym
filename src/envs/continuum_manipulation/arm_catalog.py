@@ -1,6 +1,8 @@
-"""The single supported USD arm: Franka Panda without its hand."""
+"""Franka Emika Robot (FER, formerly Panda) USD import and drive settings."""
 
+import newton
 import numpy as np
+from pxr import Usd
 
 from .assets import panda_asset
 
@@ -12,8 +14,6 @@ SHOULDER_COLLISION_EXCLUSIONS = (("panda_link1", "panda_link3"),)
 
 
 def panda_builder(directory, home_joint_positions=None):
-    import newton
-    from pxr import Usd
 
     path, manifest = panda_asset(directory)
     stage = Usd.Stage.Open(str(path))

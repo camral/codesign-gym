@@ -1,8 +1,9 @@
-"""Lazy construction of composable continuum task and information presets."""
+"""Construction of composable continuum task and information presets."""
 
 from dataclasses import replace
 
 from .config import Config
+from .vector_env import ContinuumManipulationVectorEnv
 
 
 def build_vec(
@@ -16,8 +17,6 @@ def build_vec(
     is_eval_env=False,
     render_mode=None,
 ):
-    from .vector_env import ContinuumManipulationVectorEnv
-
     presets = {
         task + observation
         for task in ("LiftFixed", "LiftVaried", "PickPlace")

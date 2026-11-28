@@ -4,14 +4,15 @@ import hashlib
 from functools import lru_cache
 from pathlib import Path
 
+import newton
 import numpy as np
+import pymeshlab
+import warp as wp
+from pxr import Usd, UsdGeom
 
 
 @lru_cache(maxsize=8)
 def bunny_mesh(height, target_faces=1000):
-    import newton
-    from pxr import Usd, UsdGeom
-
     path = Path(newton.__file__).parent / "examples/assets/bunny.usd"
     if not path.exists():
         raise FileNotFoundError(f"Newton's pinned bunny asset is missing: {path}")
@@ -28,8 +29,6 @@ def bunny_mesh(height, target_faces=1000):
     indices = np.asarray(mesh.GetFaceVertexIndicesAttr().Get()).reshape(-1, 3)
     original_faces = len(indices)
     if target_faces and target_faces < original_faces:
-        import pymeshlab
-
         meshset = pymeshlab.MeshSet()
         meshset.add_mesh(pymeshlab.Mesh(vertex_matrix=vertices, face_matrix=indices))
         meshset.apply_filter(
@@ -60,8 +59,6 @@ def bunny_mesh(height, target_faces=1000):
 
 
 def add_scene(builder, config, offset):
-    import warp as wp
-
     s = config.scene
     table = builder.add_shape_box(
         -1,
@@ -73,6 +70,7 @@ def add_scene(builder, config, offset):
         hz=0.025,
         cfg=builder.ShapeConfig(density=0, mu=s.friction),
         label="table",
+        color=(0.48, 0.46, 0.42),
     )
     if s.object_kind == "bunny":
         mesh, manifest = bunny_mesh(s.object_height, s.object_faces)
@@ -80,7 +78,8 @@ def add_scene(builder, config, offset):
         inertia = np.asarray(mesh.inertia) * (mass / mesh.mass)
         body = builder.add_link(
             xform=wp.transform(
-                (s.object_xy[0], offset + s.object_xy[1], 0.002), wp.quat_identity()
+                (s.object_pose[0], offset + s.object_pose[1], 0.002),
+                wp.quat_from_axis_angle(wp.vec3(0, 0, 1), s.object_pose[2]),
             ),
             mass=mass,
             com=com,
@@ -89,15 +88,18 @@ def add_scene(builder, config, offset):
             label="object",
         )
         shape = builder.add_shape_mesh(
-            body, mesh=mesh, cfg=builder.ShapeConfig(density=0, mu=s.friction)
+            body,
+            mesh=mesh,
+            cfg=builder.ShapeConfig(density=0, mu=s.friction),
+            color=(0.10, 0.32, 0.60),
         )
     else:
         h, r, mass = s.object_height, s.object_height / 3, s.object_mass
         inertia = np.diag([mass * (3 * r * r + h * h) / 12] * 2 + [mass * r * r / 2])
         body = builder.add_link(
             xform=wp.transform(
-                (s.object_xy[0], offset + s.object_xy[1], h / 2 + 0.002),
-                wp.quat_identity(),
+                (s.object_pose[0], offset + s.object_pose[1], h / 2 + 0.002),
+                wp.quat_from_axis_angle(wp.vec3(0, 0, 1), s.object_pose[2]),
             ),
             mass=mass,
             inertia=wp.mat33(inertia),
@@ -108,6 +110,7 @@ def add_scene(builder, config, offset):
             body,
             radius=r,
             half_height=h / 2,
+            color=(0.10, 0.32, 0.60),
             cfg=builder.ShapeConfig(density=0, mu=s.friction),
         )
         manifest = {"source": "analytic cylinder", "radius": r, "height": h}
@@ -116,19 +119,19 @@ def add_scene(builder, config, offset):
 
 def sample_scene(rng, config):
     s, t = config.scene, config.task
-    start = np.array(s.object_xy, float)
-    yaw = 0.0
+    start = np.array(s.object_pose, float)
     if t.varied_start:
         start += rng.uniform(-np.asarray(s.start_half_width), s.start_half_width)
-        yaw = rng.uniform(-np.pi, np.pi)
-    goal = np.array(s.goal_xy, float)
+    goal = np.array(s.goal_pose, float)
     if t.kind == "pick_place":
         for _ in range(100):
-            goal = np.asarray(s.goal_xy) + rng.uniform(
+            goal = np.asarray(s.goal_pose) + rng.uniform(
                 -np.asarray(s.goal_half_width), s.goal_half_width
             )
-            if np.linalg.norm(goal - start) >= t.minimum_goal_distance:
+            if np.linalg.norm(goal[:2] - start[:2]) >= t.minimum_goal_distance:
                 break
         else:
             raise ValueError("goal distribution cannot satisfy minimum separation")
-    return start, yaw, goal
+    start[2] = (start[2] + np.pi) % (2 * np.pi) - np.pi
+    goal[2] = (goal[2] + np.pi) % (2 * np.pi) - np.pi
+    return start, goal

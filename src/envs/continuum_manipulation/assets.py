@@ -8,13 +8,13 @@ from pathlib import Path
 from urllib.parse import urljoin, urlparse
 from urllib.request import urlopen
 
+from pxr import Sdf
+
 PANDA_URL = "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.2/Isaac/IsaacLab/Robots/FrankaEmika/franka_panda.usda"
 
 
 def prepare_panda(directory):
     """Cache the published USD dependency tree and record immutable content hashes."""
-    from pxr import Sdf
-
     directory = Path(directory).resolve()
     directory.mkdir(parents=True, exist_ok=True)
     pending, seen, records = [PANDA_URL], set(), {}
@@ -45,7 +45,7 @@ def prepare_panda(directory):
             for reference in re.findall(r"@([^@]+)@", layer.ExportToString()):
                 pending.append(urljoin(url, reference))
     manifest = {
-        "model": "Franka Panda",
+        "model": "Franka Emika Robot (FER, formerly Panda)",
         "source": PANDA_URL,
         "entry": urlparse(PANDA_URL).path.lstrip("/"),
         "files": records,

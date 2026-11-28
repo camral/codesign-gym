@@ -13,7 +13,7 @@ The robot's base is bolted to the top of the table and points upward. In the sta
 Agreed requirements:
 
 - One serial backbone. Branching and multiple fingers are future extensions.
-- Morphology optimization includes length, radius/taper, material stiffness, tendon count, and tendon routing.
+- Morphology optimization includes length, cross-section family/dimensions/taper, material stiffness, tendon count, and tendon routing.
 - Support a fully soft backbone and hybrids: an optional rigid arm at the base, rigid sections within the GVS backbone, or both. Allow fixed and passive revolute connections between backbone segments in the first version.
 - Every soft GVS segment activates all six strains: bending in two directions, twist, extension, and shear in two directions. Every rigid GVS segment deactivates all six strain variations while preserving its reference geometry, mass, and inertia.
 - Tendon starts and ends coincide with GVS segment boundaries. Soft segments use tendon actuation exclusively, with explicit threadlike routing. Tendons may traverse fixed connections but may not cross a revolute connection; anchors at that boundary remain on one declared side.
@@ -160,7 +160,8 @@ Use a flat dictionary of fixed-shape array leaves so existing dictionary batchin
 | `segment_kind` | All segment slots | Integer array `(S_max,)`: unused, soft, rigid. Allowed values depend on the physical module/insertion slot. |
 | `connection_kind`, `connection_axis` | Declared internal connection slots | Fixed-shape integer arrays: fixed/revolute and an axis from the benchmark's material-frame axis catalog. Canonical values for fixed/unused connections; the root is always fixed. |
 | `segment_length` | Soft and rigid segments | Array `(S_max,)` of strictly positive active lengths, in metres. |
-| `segment_radius_start`, `segment_radius_end` | Soft and rigid segments | Arrays `(S_max,)` of circular radii; interpolate a linear taper. |
+| `segment_radius_start`, `segment_radius_end` | Soft and rigid segments | Arrays `(S_max,)` of material-y radii, semiaxes, or half-heights; interpolate a linear taper. |
+| `section_kind`, `section_aspect_ratio` | Soft and rigid segments | Circular (0), rectangular (1), or elliptical (2); ratio of material-z to material-y half extents, constant along each segment. Circular sections use ratio 1. |
 | `soft_young_modulus` | Soft segments only | Array `(S_max,)` in pascals; use a logarithmic optimizer encoding. Canonical zero in rigid/unused slots. |
 | `tendon_active` | Tendon slots | Binary array `(T_max,)`; its sum is the tendon count. `T_max` denotes capacity, never a tension limit. |
 | `tendon_start_boundary`, `tendon_end_boundary` | Active tendons | Integer arrays `(T_max,)` indexing boundaries in the canonical active chain, with start strictly before end and no revolute boundary strictly inside the span. |
@@ -318,7 +319,7 @@ Integrate **per actuator** `max(P, 0)` and then sum, so one actuator's absorbed 
 
 Report mechanical work in joules. At zero path speed an ideal tendon performs zero mechanical work. Electrical consumption, static-hold losses, motor heating, and regeneration models are outside the first version.
 
-Hardware costs are omitted from the first version. Retain descriptive material volumes, modeled mass, arm presence, tendon count, and sensor count; these quantities do not add hardware penalties to the objective. Physical mass and inertia still affect dynamics. For a circular segment with linear taper, undeformed volume is `V = pi*L*(r0^2 + r0*r1 + r1^2)/3`.
+Hardware costs are omitted from the first version. Retain descriptive material volumes, modeled mass, arm presence, tendon count, and sensor count; these quantities do not add hardware penalties to the objective. Physical mass and inertia still affect dynamics. For a linearly tapered section, undeformed volume is `V = k*aspect*L*(r0^2 + r0*r1 + r1^2)/3`, with `k=pi` for circular/elliptical sections and `k=4` for rectangles; circular sections use `aspect=1`. Compile the same section into elasticity, inertia, collision geometry, tendon containment, and material metrics.
 
 Provide two evaluation views:
 

@@ -1,5 +1,7 @@
 """Native heterogeneous continuum manipulation through the Co-Design Gym contract."""
 
+import hashlib
+import json
 import time
 from copy import deepcopy
 from typing import ClassVar
@@ -13,10 +15,13 @@ from core.codesign_vec_env import CoDesignVecEnv
 from core.embodiment_batch import split_dict_designs
 from core.seeding import lane_seeds
 
+from .arm_catalog import HOME
 from .config import Config
 from .embodiment import base_embodiment, decode, embodiment_space
 from .metrics import Metrics, material_metrics
-from .observations import SensorBuffer, assemble, observation_space
+from .observations import ConfigurationMap, SensorBuffer, assemble, observation_space
+from .rendering import render
+from .runtime_batch import ManipulationBatch
 from .scene import sample_scene
 from .tasks import TaskState
 
@@ -111,8 +116,6 @@ class ContinuumManipulationVectorEnv(CoDesignVecEnv):
                 self.rngs[i], self.sensor_rngs[i] = map(np.random.default_rng, streams)
         selected = mask & ~rejected
         if self.backend is None or old_keys != [d.key for d in self.decoded]:
-            from .runtime_batch import ManipulationBatch
-
             old = self.backend
             saved = old.capture() if old is not None else None
             started = time.perf_counter()
@@ -129,17 +132,22 @@ class ContinuumManipulationVectorEnv(CoDesignVecEnv):
                 replacement.restore(saved, ~selected, source=old)
                 replacement.commands[~selected] = old.commands[~selected]
             self.backend = replacement
+            self.configuration_map = ConfigurationMap(replacement, self.config.morphology.slots)
+            self.sensor_locations = np.zeros(
+                (self.num_envs, self.config.morphology.sensor_capacity, 2)
+            )
+            for lane, design in enumerate(self.decoded):
+                for slot, segment, fraction in design.sensors:
+                    self.sensor_locations[lane, slot] = design.slots[segment], fraction
         starts = {}
         for i in np.flatnonzero(selected):
-            xy, yaw, goal = sample_scene(self.rngs[i], self.config)
-            starts[i] = xy, yaw
-            self.goals[i, :2] = goal
-            self.goals[i, 3:] = Rotation.from_euler("z", yaw).as_quat()
+            start, goal = sample_scene(self.rngs[i], self.config)
+            starts[i] = start[:2], start[2]
+            self.goals[i, :2] = goal[:2]
+            self.goals[i, 3:] = Rotation.from_euler("z", goal[2]).as_quat()
         self.backend.reset(selected, starts)
         # A fixed initialization controller holds Panda home and supplies zero tendon force.
         if self.config.robot.arm_enabled:
-            from .arm_catalog import HOME
-
             lo, hi = (
                 self.backend.model.joint_limit_lower.numpy(),
                 self.backend.model.joint_limit_upper.numpy(),
@@ -200,13 +208,11 @@ class ContinuumManipulationVectorEnv(CoDesignVecEnv):
         b, c, n = self.backend, self.config, self.num_envs
         poses, _, velocity = b.measurements()
         masks = np.zeros_like(b.commands)
-        for i, d in enumerate(self.decoded):
-            masks[i, list(d.tendon_slots)] = 1
+        masks[b.tendon_world, b.tendon_slot] = 1
         arm_q, arm_v, arm_mask = np.zeros((n, 7)), np.zeros((n, 7)), np.zeros((n, 7))
         if c.robot.arm_enabled:
             q, v = b.state.joint_q.numpy(), b.state.joint_qd.numpy()
-            for i in range(n):
-                arm_q[i], arm_v[i], arm_mask[i] = q[b.arm_q[i]], v[b.arm_v[i]], 1
+            arm_q[:], arm_v[:], arm_mask[:] = q[b.arm_q], v[b.arm_v], 1
             masks[:, -7:] = 1
         common = {
             "object_pose": poses,
@@ -236,36 +242,9 @@ class ContinuumManipulationVectorEnv(CoDesignVecEnv):
                 update,
             )
             data = self.sensors.read(self.tasks.time)
-            data["sensor_location"] = np.zeros((n, c.morphology.sensor_capacity, 2))
-            for i, d in enumerate(self.decoded):
-                for slot, segment, fraction in d.sensors:
-                    data["sensor_location"][i, slot] = d.slots[segment], fraction
+            data["sensor_location"] = self.sensor_locations.copy()
             return assemble(self.single_observation_space, common, sensor_data=data)
-        data = {
-            k: np.zeros((n, *v.shape), dtype=v.dtype)
-            for k, v in self.single_observation_space.spaces.items()
-            if k not in common
-        }
-        q, v = b.state.gvs.q.numpy(), b.state.gvs.qd.numpy()
-        for i, (d, robot) in enumerate(zip(self.decoded, b.robots)):
-            qi, vi = (
-                q[b.q_offsets[i] : b.q_offsets[i + 1]],
-                v[b.v_offsets[i] : b.v_offsets[i + 1]],
-            )
-            if robot.floating_base:
-                data["base_pose"][i] = np.r_[qi[4:7] - [0, b.offsets[i], 0], qi[:4]]
-                data["base_velocity"][i], data["base_mask"][i] = vi[:6], 1
-                qi, vi = qi[7:], vi[6:]
-            maps = np.asarray(robot.active_dof_map_blocks)
-            for j, slot in enumerate(d.slots):
-                if not d.design.segments[j].rigid:
-                    data["q_soft"][i, slot] = maps[j, 1] @ qi
-                    data["qd_soft"][i, slot] = maps[j, 1] @ vi
-                    data["soft_mask"][i, slot] = 1
-                if d.design.segments[j].connection != "fixed":
-                    data["q_joint"][i, slot] = (maps[j, 0] @ qi)[0]
-                    data["qd_joint"][i, slot] = (maps[j, 0] @ vi)[0]
-                    data["joint_mask"][i, slot] = 1
+        data = self.configuration_map.read()
         return assemble(self.single_observation_space, common, configuration_data=data)
 
     def _info(self):
@@ -440,8 +419,6 @@ class ContinuumManipulationVectorEnv(CoDesignVecEnv):
         manifest = self.config.manifest()
         manifest["assets"] = self.backend.asset_manifest if self.backend is not None else {}
         manifest["device"] = self.device
-        import hashlib
-        import json
 
         manifest["config_sha256"] = manifest.pop("sha256")
         manifest["sha256"] = hashlib.sha256(
@@ -452,15 +429,11 @@ class ContinuumManipulationVectorEnv(CoDesignVecEnv):
     def render(self):
         if self.backend is None:
             raise RuntimeError("reset before rendering")
-        from .rendering import render
-
         return render(self)
 
     def close(self):
-        if hasattr(self, "_display"):
-            import matplotlib.pyplot as plt
-
-            plt.close(self._display[0])
-            del self._display
+        if hasattr(self, "_renderer"):
+            self._renderer.close()
+            del self._renderer
         self.backend = None
         self.ready[:] = False
