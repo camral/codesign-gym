@@ -63,4 +63,5 @@ envs/index
 
 api
 adding-an-environment
+continuum-manipulator-plan
 ```
