@@ -56,8 +56,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Initial continuum backend; pinned compatibility branch until its upstream PR merges.
+# Experimental continuum family; pin the compatibility branch until its upstream PR merges.
 continuum = [
+    "usd-core>=25.11",
+    "newton-usd-schemas>=0.8",
+    "matplotlib>=3.8",
+    "pymeshlab==2025.7.post1",
     "newton-cosserat @ git+ssh://git@github.com/phi-lab-research/newton-cosserat.git@ef57498803e886e9367606587f22df38842eb111",
     "soromox==0.6.0",
 ]
@@ -152,7 +156,7 @@ markers = ["integration: requires real Gymnasium", "slow: compilation-heavy nume
 [tool.ruff]
 target-version = "py311"
 line-length = 100
-include = ["**/src/envs/soft_walker/**/*.py", "**/tests/soft_walker/**/*.py", "**/tests/test_soft_walker*.py"]
+include = ["**/src/envs/soft_walker/**/*.py", "**/tests/soft_walker/**/*.py", "**/tests/test_soft_walker*.py", "**/src/envs/continuum_manipulation/**/*.py", "**/tests/continuum_manipulation/**/*.py", "**/examples/continuum_manipulation/**/*.py"]
 extend-exclude = ["**/runs/**", "**/third_party/**", "**/handoff/**", "**/__pycache__/**"]
 
 [tool.ruff.lint]

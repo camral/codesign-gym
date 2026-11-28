@@ -1,17 +1,8 @@
 # Continuum manipulator co-design: implementation plan
 
-Status: implementation plan, carried onto the branch stacked on [dependency PR #1](https://github.com/camral/codesign-gym/pull/1) on 28 November 2026, incorporating the earlier review decisions. This document specifies a new environment family; the minimal free-space simulator backend is implemented, while the environment IDs below are not registered yet. Numerical defaults and the choice of the single rigid-arm model remain proposals. Hardware costs are excluded from the first version; native heterogeneous batching is required.
+Status: experimental implementation on the branch stacked on [dependency PR #1](https://github.com/camral/codesign-gym/pull/1), updated 28 November 2026. All six environment IDs, the native heterogeneous contact backend, Panda USD mounting, embodiment compiler, state/sensor observations, lift/pick-place lifecycle, metrics, and evaluation examples are implemented. Hardware costs are excluded. Newton Cosserat is pinned to [compatibility PR #94](https://github.com/phi-lab-research/newton-cosserat/pull/94).
 
-Implementation progress (28 November 2026): the initial free-space `ContinuumBatch`
-backend and runnable example now exist. Three native heterogeneous worlds combine
-one soft segment, two soft segments, and a soft/rigid/soft chain with a passive
-hinge, using 18/36/37 coordinates and 2/3/4 explicit tendons. CPU/CUDA regression
-checks compare the batch with independent simulations and verify partial-reset
-isolation. The optional dependency pins [Cosserat compatibility PR #94](https://github.com/phi-lab-research/newton-cosserat/pull/94).
-See the [backend README](../src/envs/continuum_manipulation/README.md) for setup and
-limits. The full environment IDs, contact scene, rigid arm, sensing, and tasks
-remain unimplemented; this completes the initial batching fixture, not all of M0.
-
+The [environment README](../src/envs/continuum_manipulation/README.md) documents the running interfaces and checks. The source model cache is bounded and packed simulation state is rebuilt when topology changes. CPU/CUDA tests cover the heterogeneous free-space and contact fixtures; the USD arm remains a fixed whole-batch setting. Gaussian-point, timestep, and collision refinement have a reproducible runner. These tools do not establish benchmark-wide convergence or a successful grasp controller: the unassisted 2.5-second hold and final calibration/release gates remain experimental acceptance work.
 
 ## 1. Scope and agreed decisions
 

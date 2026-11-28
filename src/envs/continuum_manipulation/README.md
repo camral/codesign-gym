@@ -1,86 +1,236 @@
-# Continuum manipulation: initial backend
+# Continuum manipulation
 
-`ContinuumBatch` is the first simulator integration for the [implementation
-plan](../../../docs/continuum-manipulator-plan.md). It runs three independently
-actuated, fixed-base robots in one native heterogeneous `SolverGVS` batch:
+An experimental native Co-Design Gym family for a serial tendon robot manipulating
+an object on a table. Every environment batch uses **one heterogeneous GVS solver**
+and one shared Cosserat contact coupler. Designs may differ in geometry, material,
+rigid inserts, passive hinges, tendon counts/routes, and sensor layouts.
 
-| Design | Segments | Generalized coordinates | Tendons |
-| --- | --- | --- | --- |
-| Soft | One soft segment | 18 | 2 |
-| Serial soft | Two soft segments | 36 | 3 |
-| Hybrid | Soft, rigid insert, soft with a passive revolute connection | 37 | 4 |
+The implementation exposes the complete Gym task interface. Numerical defaults
+remain experimental. A reliable unassisted 2.5-second grasp-and-hold controller and
+benchmark-wide accuracy/performance calibration are still acceptance work; the
+included policy baselines must not be treated as successful grasping controllers.
+See the [implementation plan](../../../docs/continuum-manipulator-plan.md).
 
-Every soft segment activates all six strains with a degree-two Legendre basis
-and initially 13 Gaussian points. Rigid segments have no strain coordinates.
-The material +X backbone is mounted along world +Z; gravity points downward.
-Tendons use explicit constant-offset threadlike paths and finite nonnegative
-force commands in newtons, with no force ceiling or motor model. A path may
-cross fixed connections, but validation rejects crossing a revolute connection.
-The joint has passive stiffness/damping and no direct motor command.
+## Installation
 
-## Install and run
-
-Use Python 3.11–3.13. The `continuum` extra currently uses an SSH Git pin for
-Newton Cosserat; the installing account needs access to that repository.
-The existing Newton pin is `b3528c6` (1.9.0.dev0), with Warp 1.19+, JAX 0.10+,
-and SoRoMoX 0.6.0. [Cosserat PR #94](https://github.com/phi-lab-research/newton-cosserat/pull/94) updates the mimic-joint API
-and MuJoCo Warp 4 derivative calls, and migrates contact-force readback to
-Newton's standard buffers. It also adapts Kamino's Jacobian layout and joint-limit
-interface. Its full immutable revision is declared
-in `pyproject.toml`.
-
-From the Co-Design Gym repository root:
+Python 3.11–3.13:
 
 ```bash
 uv pip install -e '.[continuum,dev]'
-JAX_PLATFORMS=cpu python examples/continuum_manipulation/heterogeneous_batch.py
-JAX_PLATFORMS=cpu pytest tests/continuum_manipulation -q
+JAX_PLATFORMS=cpu python examples/continuum_manipulation/evaluate.py --duration .2
 ```
 
-For a CUDA 13 installation:
+The extra pins Newton Cosserat's [compatibility PR #94](https://github.com/phi-lab-research/newton-cosserat/pull/94)
+by immutable commit, alongside Newton development revision `b3528c6`, SoRoMoX 0.6,
+Warp 1.19+, and JAX 0.10+. The Cosserat SSH dependency requires repository access.
+USD import dependencies are included. For CUDA 13:
 
 ```bash
 uv pip install -e '.[continuum-cuda13,dev]'
-XLA_PYTHON_CLIENT_PREALLOCATE=false python examples/continuum_manipulation/heterogeneous_batch.py --device cuda:0
-CONTINUUM_TEST_DEVICE=cuda:0 XLA_PYTHON_CLIENT_PREALLOCATE=false pytest tests/continuum_manipulation -q
+JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
+  python examples/continuum_manipulation/evaluate.py --device cuda:0 --random-designs --sensors
 ```
 
-Do not set `JAX_PLATFORMS=cpu` for a CUDA run: SoRoMoX's coefficient arrays and
-Newton's state must reside on the same device. The backend explicitly selects
-matching JAX/Warp devices and enables JAX float64 coefficients. Disabling JAX
-preallocation allows it to share GPU memory with Warp and other processes.
-The example prints packed dimensions, initial/final tip positions, and versions
-after 100 steps at 1 ms. These settings are feasibility defaults.
+JAX and Warp must use the same device. Both standalone and Panda-mounted scenes
+use Warp on CPU or CUDA; the arm uses **MuJoCo Warp**, including on CPU.
 
-## Interface and verification
+## Presets and configuration
+
+| ID | Task distribution | Robot observations |
+|---|---|---|
+| `ContinuumManipulation-LiftFixedState` | Fixed initial object pose | Configuration |
+| `ContinuumManipulation-LiftVariedState` | Varied object pose | Configuration |
+| `ContinuumManipulation-PickPlaceState` | Varied object pose and placement goal | Configuration |
+| `ContinuumManipulation-LiftFixedSensors` | Fixed initial object pose | Centerline pose sensors |
+| `ContinuumManipulation-LiftVariedSensors` | Varied object pose | Centerline pose sensors |
+| `ContinuumManipulation-PickPlaceSensors` | Varied object pose and placement goal | Centerline pose sensors |
 
 ```python
-from envs.continuum_manipulation.backend import ContinuumBatch
-from envs.continuum_manipulation.morphology import demo_designs
+import codesign_gym
+from envs.continuum_manipulation.embodiment import sample_valid_embodiment
 
-batch = ContinuumBatch(demo_designs(), device="cpu")
-batch.set_tensions([[0.4, 0.1], [0.3, 0.1, 0.2], [0.2, 0.1, 0.3, 0.1]])
-batch.step(100)
-state = batch.snapshot()
-batch.reset([False, True, False])
+env, base = codesign_gym.make_vec("ContinuumManipulation-LiftFixedSensors", 3)
+designs = [
+    base,
+    sample_valid_embodiment(env.config, 10),
+    sample_valid_embodiment(env.config, 20),
+]
+obs, rejected, info = env.reset(seed=[100, 101, 102], embodiment=designs)
+actions = env.action_space.sample() * obs["action_mask"]
+obs, reward, terminated, truncated, info = env.step(actions)
+env.close()
 ```
 
-The simulator stores 91 packed coordinates and nine controls. Each physics
-step calls one solver for the complete batch; separate solvers are used only
-as test references. Snapshots explicitly copy per-lane coordinates, velocities,
-and exact tip poses to the host. `reset(mask)` restores selected states and
-clears their commands while preserving the remaining lanes. Topology changes
-at reset are not implemented yet.
+`codesign_gym.make` supplies the existing single-environment adapter. `Config`
+contains immutable morphology, robot setup, observation, task, scene, physics,
+and objective settings. Supply `config=Config(...)` for a custom combination;
+an explicit configuration takes precedence over the named preset. Use
+`dataclasses.replace` to change nested settings. Arm presence is fixed for the
+whole batch and is absent from the embodiment dictionary.
 
-The adapter regression checks CPU/CUDA batch agreement against independent
-worlds, upright mounting, tendon-driven deformation, passive hinge motion,
-invalid-command rejection without mutation, and unaffected-lane continuation
-after a partial reset. The dependency compatibility checks also exercise
-Cosserat's heterogeneous CUDA graph replay and selected Hunt–Crossley/separable
-contact and MuJoCo coupling tests.
+### Panda setup
 
-This fixture simulates free-space motion. Contact shapes are disabled; it does
-not yet include a table, manipulated object, rigid arm, sensor observations,
-rewards, or a registered `CoDesignVecEnv`. Physical masses and inertias are
-modeled, and hardware costs are omitted. Completing the plan's M0 grasp/contact
-acceptance criteria and environment API remains subsequent work.
+The single supported arm is Franka Panda, imported from NVIDIA's Isaac 6.2 USD
+with `Physics=mujoco` and primitive colliders. The hand is removed. Prepare assets
+explicitly; reset never downloads them:
+
+```bash
+python -m envs.continuum_manipulation.assets --directory /path/to/panda-cache
+python examples/continuum_manipulation/evaluate.py --panda-assets /path/to/panda-cache
+```
+
+All 12 referenced files receive SHA-256 hashes in `panda-manifest.json`; loading
+verifies them, and experiment manifests retain their hashes. NVIDIA asset terms
+apply. Assets are downloaded by the user and are not redistributed here. Keep the
+cache manifest and files together to reproduce a run. The source URL is recorded
+in `assets.py`; a new download is not assumed to reproduce an old mutable URL.
+
+Programmatic setup uses `RobotSetupConfig(arm_enabled=True,
+asset_directory="/path/to/panda-cache")`. Each world has the same seven rigid arm
+joints, while its GVS topology remains heterogeneous. The flange is 0.107 m along
+Panda link 7's local z-axis. Joint order is `panda_joint1` through `panda_joint7`.
+Home, torque limits, and PD gains are explicit in `arm_catalog.py`; there is no
+additional gravity compensation. Arm USD import, attachment, and CPU/CUDA
+stepping are covered by the optional asset-backed test.
+
+## Embodiment and actions
+
+The default has three mandatory soft modules and four optional rigid insertion
+slots. Odd segment slots are soft; even slots are rigid or unused. Every soft
+segment has all six strains with degree-two Legendre bases (18 coordinates).
+Rigid inserts preserve mass, inertia, and geometry with no strain variations.
+Connections are fixed or passive revolute about material x/y/z. Passive hinges
+have configured stiffness/damping and no hard stops or independent motor.
+
+The flat dictionary describes segment kinds, lengths, radii, soft Young's
+moduli, connection kinds/axes, tendon activity/boundaries/route offsets, and
+sensor activity/segment/fraction. Unused fields must be zero. Active lengths
+must be positive; there is no arbitrary minimum segment length. Optional
+`min_tendon_reference_length` applies to the complete undeformed route.
+`sample_valid_embodiment` varies rigid inserts, joints, tendon counts and sensor
+counts as well as geometry. Independent `Dict.sample()` can violate coupled
+constraints and should not be used as a valid-design generator.
+
+Tendons use explicit linear **ThreadlikeRouting** paths inside the section.
+A tendon may span fixed connections but cannot cross a revolute joint. It may
+end upstream or begin downstream at that joint. Motors, guides, packaging,
+motor mass, dynamics, bandwidth, slew limits, and maximum force are omitted.
+
+The flat action vector has `tendon_capacity + 7` channels. Active tendon channels
+are finite nonnegative tensions in newtons, unbounded above. Arm channels lie in
+`[-1,1]` and map linearly to the imported position limits through torque-limited
+PD drives. Inactive channels are ignored and masked to zero. Invalid active
+commands raise before changing state. Very large forces can cause an explicitly
+reported numerical failure; they are never silently clipped.
+
+## Contact, observations, and lifecycle
+
+Contacts are discrete points with Hunt–Crossley normal response and separable
+friction. Defaults are 1 ms physics, 50 Hz control, 13 Gaussian points, 15 mm rod
+collision spacing, and 1024 contact rows per world. Near-overlapping rod proxies,
+adjacent links, and mount interfaces are filtered; distant self-contact remains.
+The pinned Newton bunny is scaled to 12 cm and 50 g. Its collision mesh uses
+quadric decimation to a target of 1000 faces, preserving topology, boundaries,
+and normals; the algorithm version and resulting geometry hash are recorded.
+`SceneConfig.object_faces=0` retains the original mesh and needs a larger contact
+allocation. The simplified mesh is also used for rendering and inertia.
+An analytic cylinder is available for debugging. Gravity, mass, and inertia are
+physical. Hardware acquisition costs are absent from every objective.
+
+State observations pad soft coordinates/velocities, passive joints, floating
+base state, and arm encoders with separate masks. Sensor observations contain
+only installed material-frame poses, masks, sample ages, and mounting metadata.
+Sensors use arbitrary reference abscissae independent of collision points.
+At a joint, fraction 1 reads the upstream segment; fraction 0 reads the downstream
+segment, using the floating-point one-sided limit. Sensor history, latency,
+position/rotation noise, and dropout are optional and reset independently per
+lane. Noise rotations stay on SO(3), with quaternion sign continuity.
+
+Both settings include object pose/velocity, goal pose, task timing/tolerances,
+previous commands, arm encoders, and action masks. Quaternions use xyzw. Object
+pose refers to the mesh/body origin; goal position and task heights refer to the
+object COM. Sensor mode omits all soft and internal hinge coordinates and
+velocities, including from standard `info`. Rendering is an explicit diagnostic
+view of simulation state and never advances dynamics.
+
+Reset settles gravity with zero tendon forces and a Panda home controller. An
+initial robot/object contact is a physical initialization failure, so initialization
+cannot supply a free grasp. Initialization work is reported separately. Task
+sampling is independent of design reach. A rejected design leaves that lane
+unready; stepping requires valid resets for every lane.
+
+`options={"reset_mask": boolean_array}` resets selected lanes. Topology changes
+rebuild packed storage and transfer unaffected physical state and commands;
+timers, random streams, sensor buffers, and returned observations remain intact.
+NEXT_STEP autoreset preserves each lane's design and returns zero reward on its
+reset step. The terminal observation is returned on the terminating step.
+
+## Tasks and metrics
+
+Lift requires a 10 cm COM rise, no table support, and upward robot contact force
+for 2.5 continuous seconds. Conditions are checked at every physics step. A throw
+or interrupted hold does not succeed. Pick-and-place first requires that lift,
+then placement within 3 cm, release from robot contact, table support, and low
+linear/angular speed for one second. Orientation tolerance is optional.
+Numerical errors and capacity overflow truncate with a failure score. Falling
+out of the table workspace is a physical termination.
+
+Metrics include success, full-horizon failure time, continuous hold, drops,
+positive/absorbed mechanical work, peak tension, object contact force/impulse,
+arm torque/saturation/limit use, and integrated contact slip during a lift hold.
+Slip integrates the maximum loaded robot/object tangential relative contact
+speed in m/s at each physics step. Material volume, modeled backbone mass,
+tendon/sensor counts, and rigid/joint counts are descriptive quantities.
+Mechanical work integrates positive power separately for each actuator; it is
+not electrical energy. Tendon virtual work is checked against path differences.
+
+The evaluation score is `1 - time_weight * time/horizon - work_weight *
+work/(work_reference + work)` on success, and `failure_score` otherwise. Defaults
+are 0.1, 0.01, 1 J, and -1. Configuration validation keeps successful scores above
+failures. Training adds bounded one-time improvements in approach, lift,
+transport/hold, and release; revisiting a milestone earns nothing again.
+
+## Evaluation, policy search, and refinement
+
+```bash
+python examples/continuum_manipulation/evaluate.py --random-designs --sensors \
+  --output results/evaluation.json --image results/frame.png
+python examples/continuum_manipulation/train.py --population 16 --iterations 20 \
+  --recurrent --output results/policy.npz
+python examples/continuum_manipulation/evaluate.py --checkpoint results/policy.npz \
+  --seed 10000 --output results/held-out.json
+python examples/continuum_manipulation/curl_probe.py --device cuda:0
+python examples/continuum_manipulation/refine.py --points 7 13 19 \
+  --dt .001 .0005 --spacing .015 .01 --output results/refinement.json
+```
+
+All examples accept `--config` JSON matching `Config` fields and `--device`.
+The evaluation script saves dependency/asset hashes, designs, seeds, raw metrics,
+a Wilson interval, timing, and an NPZ replay of commands and object trajectories.
+The feedforward/recurrent baseline uses a fixed random feature reservoir and
+cross-entropy search over its readout. Use independent training seeds and held-out
+scene seeds for scientific comparisons. Neither the search nor default zero-like
+controller is claimed to solve the grasp task.
+
+Refinement replays the same designs and controls while changing quadrature,
+timestep, or collision sampling. The highest quadrature count is a reference,
+not ground truth. Contact-loaded grasp convergence, geometry/stiffness extremes,
+and long-horizon stability still need calibration before a benchmark release.
+The implementation reads diagnostics to the host each physics step and does not
+claim captured-graph throughput or differentiable contact rollouts.
+
+## Verification
+
+See the [validation record](../../../docs/continuum-manipulator-validation.md) for measured results and remaining acceptance work.
+
+```bash
+JAX_PLATFORMS=cpu pytest tests/continuum_manipulation -q
+CONTINUUM_TEST_DEVICE=cuda:0 JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
+  CONTINUUM_PANDA_ASSETS=/path/to/panda-cache pytest tests/continuum_manipulation -q
+```
+
+The suite covers independent-world equivalence, changed-topology partial resets,
+passive hinge motion and routing rejection, off-grid and hinge-side sensors,
+virtual work, per-actuator positive work, task failures/release, numerical overflow,
+public presets, the single adapter, and optional Panda attachment. The earlier
+`heterogeneous_batch.py` remains a small free-space simulator diagnostic.

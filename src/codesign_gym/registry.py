@@ -79,3 +79,10 @@ for _generation in range(1, 10):
 
 REGISTRY["Pokenv-LeagueRand"] = ("envs.pokenv.registration:build_vec", {"opponent": "league", "random_league": True, "difficulty": 0})
 REGISTRY["Pokenv-LeagueRandH"] = ("envs.pokenv.registration:build_vec", {"opponent": "league", "random_league": True, "difficulty": 1})
+
+for _task in ("LiftFixed", "LiftVaried", "PickPlace"):
+    for _observations in ("State", "Sensors"):
+        _preset = _task + _observations
+        REGISTRY[f"ContinuumManipulation-{_preset}"] = (
+            "envs.continuum_manipulation.registration:build_vec", {"preset": _preset}
+        )

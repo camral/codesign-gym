@@ -60,6 +60,7 @@ The full documentation is in [`docs/`](docs/index.md):
 | [Shape-shifting Hand: Rotate](src/envs/rotate_in_hand/README.md) | `RotateInHand-Cube` | Pad heights, finger spacing and width | Turn an object to goal angles |
 | [Shape-shifting Hand: Pick Up](src/envs/hand_pick_up/README.md) | `HandPickUp-Cube`, `-Hammer`, `-SmallHammer` | Pad heights, finger spacing and width | Lift and turn an object |
 | [Soft Walker](src/envs/soft_walker/ENVIRONMENT.md) | `SoftWalker-<Model>[Stairs\|Gaps]` (15 ids) | Material and actuation of each cell | Walk forward |
+| [Continuum manipulation](src/envs/continuum_manipulation/README.md) | `ContinuumManipulation-<LiftFixed/LiftVaried/PickPlace><State/Sensors>` (6 ids) | Serial soft/rigid body, tendons, passive joints, and pose sensors | Lift or pick-and-place (experimental) |
 
 **Reframed** (known RL tasks with a hidden design problem)
 
