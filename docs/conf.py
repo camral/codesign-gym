@@ -48,7 +48,7 @@ copybutton_prompt_text = r">>> |\$ "
 copybutton_prompt_is_regexp = True
 
 # Env folder -> docs section. Folders not listed (the seven Gym ports) map to the shared gym_mujoco section.
-ENV_SECTIONS = {name: name for name in ("ball_catcher", "panel_cleaner", "truck_unload", "nerograsp", "rotate_in_hand", "hand_pick_up", "soft_walker", "continuum_manipulation",
+ENV_SECTIONS = {name: name for name in ("ball_catcher", "panel_cleaner", "truck_unload", "continuum_manipulation", "nerograsp", "rotate_in_hand", "hand_pick_up", "soft_walker",
                                         "lq_structure", "microgrid", "mobile_env", "f1tenth", "robot_warehouse", "pokenv")}
 GYM_PORTS = ("half_cheetah", "swimmer", "hopper", "walker2d", "ant", "humanoid", "humanoid_standup")
 LINK = re.compile(r"(!?\[[^\]]*\])\(([^)\s]+)\)")

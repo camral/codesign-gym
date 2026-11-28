@@ -3,6 +3,8 @@
 import argparse
 from dataclasses import replace
 
+from PIL import Image
+
 import codesign_gym
 from envs.continuum_manipulation.baselines import ReservoirPolicy
 from envs.continuum_manipulation.config import (
@@ -23,7 +25,7 @@ def main():
     p.add_argument("--checkpoint")
     p.add_argument("--output", default="continuum-evaluation.json")
     p.add_argument("--sensors", action="store_true")
-    p.add_argument("--panda-assets")
+    p.add_argument("--franka-assets")
     p.add_argument("--random-designs", action="store_true")
     p.add_argument("--duration", type=float)
     p.add_argument("--image")
@@ -31,8 +33,8 @@ def main():
     c = load_config(args.config) if args.config else Config()
     if args.sensors:
         c = replace(c, observation=ObservationConfig(mode="pose_sensors"))
-    if args.panda_assets:
-        c = replace(c, robot=RobotSetupConfig(True, args.panda_assets))
+    if args.franka_assets:
+        c = replace(c, robot=RobotSetupConfig(True, args.franka_assets))
     if args.duration:
         c = replace(c, task=replace(c.task, horizon=args.duration))
     env, _ = codesign_gym.make_vec(
@@ -65,8 +67,6 @@ def main():
     )
     write_report(args.output, report, replay)
     if args.image:
-        from PIL import Image
-
         Image.fromarray(env.render()).save(args.image)
     print(f"Success: {report['success_rate']:.1%}; results: {args.output}")
     env.close()

@@ -231,10 +231,10 @@ def test_joint_boundary_sensors_and_tendon_virtual_work():
         assert matrix[:, i] @ direction == pytest.approx(-derivative, abs=1e-7)
 
 
-def test_panda_attachment_and_homogeneous_rigid_participant():
-    asset_directory = os.environ.get("CONTINUUM_PANDA_ASSETS")
+def test_franka_attachment_and_homogeneous_rigid_participant():
+    asset_directory = os.environ.get("CONTINUUM_FRANKA_ASSETS")
     if not asset_directory:
-        pytest.skip("set CONTINUUM_PANDA_ASSETS to a prepared USD cache")
+        pytest.skip("set CONTINUUM_FRANKA_ASSETS to a prepared USD cache")
     pytest.importorskip("newton_cosserat")
     import warp as wp
 
@@ -303,17 +303,17 @@ def test_five_module_endpoint_uses_compiled_model_arclength():
     np.testing.assert_allclose(batch.sensor_poses()[0][0, :3], curve[-1], atol=1e-10)
 
 
-def test_panda_drives_settle_without_spurious_mount_or_shoulder_loads():
-    asset_directory = os.environ.get("CONTINUUM_PANDA_ASSETS")
+def test_franka_drives_settle_without_spurious_mount_or_shoulder_loads():
+    asset_directory = os.environ.get("CONTINUUM_FRANKA_ASSETS")
     if not asset_directory:
-        pytest.skip("set CONTINUUM_PANDA_ASSETS to a prepared USD cache")
+        pytest.skip("set CONTINUUM_FRANKA_ASSETS to a prepared USD cache")
     pytest.importorskip("newton_cosserat")
     from envs.continuum_manipulation.arm_catalog import EFFORT
     from envs.continuum_manipulation.config import RobotSetupConfig
     from envs.continuum_manipulation.vector_env import ContinuumManipulationVectorEnv
 
     # Horizontal tool pose above the table. The authored shoulder housings
-    # overlap here unless the Panda's link1/link3 exclusion is respected.
+    # overlap here unless the arm's link1/link3 exclusion is respected.
     home = (0.4143483, 0.7235586, -0.7035399, -2.1727879, 1.5871783, 1.1047231, -2.7959652)
     c = small_config(robot=RobotSetupConfig(True, asset_directory, home))
     c = replace(

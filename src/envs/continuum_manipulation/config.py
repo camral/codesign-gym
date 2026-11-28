@@ -68,14 +68,17 @@ class SceneConfig:
     object_kind: str = "bunny"
     object_faces: int = 1000
     object_height: float = 0.12
-    object_mass: float = 0.05
+    object_mass: float | None = 0.05  # kg; None when derived from a shell
+    object_shell_thickness: float | None = None  # inward wall thickness in metres
+    object_density: float = 1220.0  # kg/m³; TPU 95A assumption for shell mode
+    object_shell_spacing: float = 0.000125  # mass-property integration only
     object_pose: tuple[float, float, float] = (0.24, 0.0, 0.0)  # x, y (m), yaw (rad)
     start_half_width: tuple[float, float, float] = (0.04, 0.08, math.pi)
     goal_pose: tuple[float, float, float] = (0.24, 0.18, 0.0)
     goal_half_width: tuple[float, float, float] = (0.04, 0.04, math.pi)
     table_half_extents: tuple[float, float] = (0.8, 0.65)
     table_center: tuple[float, float] = (0.25, 0.0)
-    friction: float = 0.8
+    friction: float = 0.8  # provisional coefficient, pending material-pair calibration
     settle_time: float = 0.1
 
 
@@ -128,10 +131,24 @@ class Config:
 
         if not finite(asdict(self)):
             raise ValueError("configuration contains a nonfinite value")
+        if s.object_shell_thickness is None:
+            if s.object_mass is None or s.object_mass <= 0:
+                raise ValueError("object_mass must be positive without a shell")
+        elif (
+            s.object_kind != "bunny"
+            or s.object_mass is not None
+            or s.object_shell_thickness <= 0
+            or s.object_density <= 0
+            or not 0 < s.object_shell_spacing <= s.object_shell_thickness / 2
+        ):
+            raise ValueError(
+                "bunny shell requires object_mass=None, positive density/thickness, "
+                "and spacing at most half the wall thickness"
+            )
         if self.robot.home_joint_positions is not None and (
             not self.robot.arm_enabled or len(self.robot.home_joint_positions) != 7
         ):
-            raise ValueError("a custom home requires an enabled Panda and seven joint positions")
+            raise ValueError("a custom home requires an enabled Franka and seven joint positions")
         if any(
             isinstance(v, bool) or not isinstance(v, int) or v < low
             for v, low in (
@@ -161,7 +178,6 @@ class Config:
                 t.hold_duration,
                 t.placement_duration,
                 s.object_height,
-                s.object_mass,
                 self.objective.work_reference,
             )
             <= 0

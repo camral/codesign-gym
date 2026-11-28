@@ -27,7 +27,9 @@ from envs.continuum_manipulation.config import Config
 from envs.continuum_manipulation.embodiment import sample_valid_embodiment
 
 config = Config()
-env = codesign_gym.make_vec("ContinuumManipulation-LiftFixedState", num_envs=3)
+env, _ = codesign_gym.make_vec(
+    "ContinuumManipulation-LiftFixedState", num_envs=3, config=config
+)
 designs = [sample_valid_embodiment(config, seed) for seed in range(3)]
 obs, rejected, info = env.reset(seed=42, embodiment=designs)
 actions = np.zeros(env.action_space.shape)
@@ -41,6 +43,11 @@ specifies independent object and goal poses as `(x, y, yaw)` in metres and
 radians, with three-component sampling half widths. Pick-and-place samples goal
 yaw independently from object yaw. Goal position and lift height refer to the
 object's center of mass; observed object pose refers to its body origin.
+
+For a hollow TPU bunny, set `object_height=0.19`, `object_mass=None`,
+`object_shell_thickness=0.002`, and `object_density=1220.0` in `SceneConfig`.
+Mass, center of mass, and inertia follow the shell geometry. The object uses
+rigid-body dynamics; TPU deformation is not simulated.
 
 ## Design and control
 
@@ -70,17 +77,14 @@ from the objective.
 
 ## Franka Emika Robot setup
 
-The arm asset represents the **Franka Emika Robot (FER), formerly Panda**.
-The USD filenames and joint names retain `panda`. See the manufacturer's
-[model naming](https://github.com/frankarobotics/franka_description#robot-model-support).
 Prepare the NVIDIA USD assets once:
 
 ```bash
-python -m envs.continuum_manipulation.assets --directory /path/to/panda-cache
-python examples/continuum_manipulation/evaluate.py --panda-assets /path/to/panda-cache
+python -m envs.continuum_manipulation.assets --directory /path/to/franka-cache
+python examples/continuum_manipulation/evaluate.py --franka-assets /path/to/franka-cache
 ```
 
-Set `RobotSetupConfig(arm_enabled=True, asset_directory="/path/to/panda-cache")`
+Set `RobotSetupConfig(arm_enabled=True, asset_directory="/path/to/franka-cache")`
 for programmatic use. Arm presence is fixed for the whole batch; backbone designs
 remain heterogeneous. The continuum robot attaches at the wrist, with the hand
 removed. `home_joint_positions` accepts seven joint positions in USD joint order.
@@ -114,17 +118,22 @@ separable friction.
 
 ```bash
 JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
-  python examples/continuum_manipulation/panda_lift_probe.py \
-  --panda-assets /path/to/panda-cache --device cuda:0 --output results/lift.json
+  python examples/continuum_manipulation/franka_lift.py \
+  --franka-assets /path/to/franka-cache --device cuda:0 --output results/lift.json
 ```
 
-This controller lifts the bunny and holds it for 2.5 seconds with three backbone
-stiffnesses in one heterogeneous batch. It uses configuration observations and
-physical tendon/arm actuation. Results cover the fixed arm-mounted scene;
-standalone lifting, varied scenes, sensor control, and pick-and-place controllers
-remain to be demonstrated. The `development-2` manifest identifies the evolving
-benchmark configuration. Measured results and reproduction details are in the
-[validation record](../../../docs/continuum-manipulator-validation.md).
+The example runs three backbone stiffnesses in one heterogeneous batch using
+configuration observations and tendon/arm actuation. Its default payload is a
+19 cm hollow TPU bunny with a 2 mm wall and density 1,220 kg/m³, giving a mass
+of approximately 205 g. The arm waypoints provide clearance above the bunny.
+In the measured run, stiffness ×0.9 lifted it 14.38 cm and held it for 2.5 seconds;
+×1.0 did not lift far enough, and ×0.8 reached 11.58 cm but its hold was interrupted.
+The contact friction coefficient is 0.8 and remains a material-calibration choice.
+
+Use `--payload lightweight` to reproduce the earlier 12 cm, 50 g fixture, where
+all three stiffnesses completed the hold. Results cover a fixed arm-mounted
+scene; standalone lifting, varied scenes, sensor control, and pick-and-place
+controllers remain to be demonstrated.
 
 ## Rendering and further experiments
 
@@ -136,16 +145,16 @@ uv pip install -e '.[continuum-manipulation-rtx]'
 ```
 
 Use `render_mode="rgb_array"` to return an RGB frame of lane 0, or `"human"` for
-an interactive window. Add `--image` to the lift probe to render each design's
+an interactive window. Add `--image` to the lift example to render each design's
 terminal state. Privileged replay records contain native body poses for rendering;
 these are separate from policy observations. Renderer setup errors are reported
 explicitly. Rendering does not advance physics.
 
-The `examples/continuum_manipulation/` directory also contains `train.py` for
-policy search, `evaluate.py` for held-out evaluation, and `refine.py` for quadrature,
-timestep, and collision-sampling studies. They accept `--config` JSON and `--device`.
-Save reports, designs, controller parameters, asset hashes, and seeds together.
+The examples directory contains three user workflows:
 
-Run `JAX_PLATFORMS=cpu pytest tests/continuum_manipulation -q` for regression checks.
-The full lift acceptance test additionally requires `CONTINUUM_LIFT_ACCEPTANCE=1`
-and `CONTINUUM_PANDA_ASSETS=/path/to/panda-cache`; it takes several minutes.
+- `franka_lift.py`: run the scripted grasp controller and optionally render its result.
+- `train.py`: search for a policy and save a checkpoint.
+- `evaluate.py`: evaluate a checkpoint on declared seeds and save metrics and replay.
+
+Training and evaluation accept `--config` JSON and `--device`. Save reports,
+designs, controller parameters, asset hashes, and seeds together.

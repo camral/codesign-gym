@@ -14,17 +14,19 @@ import pytest
     os.environ.get("CONTINUUM_LIFT_ACCEPTANCE") != "1",
     reason="set CONTINUUM_LIFT_ACCEPTANCE=1 for the full physical grasp rollout",
 )
-def test_heterogeneous_panda_lift_and_continuous_hold(tmp_path):
-    assets = os.environ.get("CONTINUUM_PANDA_ASSETS")
+def test_heterogeneous_franka_lift_and_continuous_hold(tmp_path):
+    assets = os.environ.get("CONTINUUM_FRANKA_ASSETS")
     if not assets:
-        pytest.skip("set CONTINUUM_PANDA_ASSETS to a prepared USD cache")
-    report_path = tmp_path / "panda-lift.json"
+        pytest.skip("set CONTINUUM_FRANKA_ASSETS to a prepared USD cache")
+    report_path = tmp_path / "franka-lift.json"
     root = Path(__file__).resolve().parents[2]
     subprocess.run(
         [
             sys.executable,
-            str(root / "examples/continuum_manipulation/panda_lift_probe.py"),
-            "--panda-assets",
+            str(root / "examples/continuum_manipulation/franka_lift.py"),
+            "--payload",
+            "lightweight",
+            "--franka-assets",
             assets,
             "--device",
             os.environ.get("CONTINUUM_TEST_DEVICE", "cpu"),

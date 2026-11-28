@@ -37,7 +37,16 @@ def serialize(value):
     raise TypeError(type(value).__name__)
 
 
-def evaluate(env, policy, *, designs=None, seeds=None, trajectory=False, diagnostics=False):
+def evaluate(
+    env,
+    policy,
+    *,
+    designs=None,
+    seeds=None,
+    trajectory=False,
+    diagnostics=False,
+    require_valid_initialization=False,
+):
     if diagnostics and not trajectory:
         raise ValueError("diagnostics require trajectory recording")
     started = time.perf_counter()
@@ -46,6 +55,13 @@ def evaluate(env, policy, *, designs=None, seeds=None, trajectory=False, diagnos
     obs, rejected, info = env.reset(seed=seeds, embodiment=designs)
     if rejected.any():
         raise ValueError(f"evaluation contains rejected designs: {info['rejection_reason']}")
+    initialization = {
+        key: info[key].copy()
+        for key in ("initialization_failed", "initialization_contact", "numerical_error")
+        if key in info
+    }
+    if require_valid_initialization and np.any(initialization.get("initialization_failed", False)):
+        raise ValueError(f"probe initialization failed: {initialization}")
     policy.reset()
     finished = np.zeros(env.num_envs, bool)
     results = [None] * env.num_envs
@@ -97,6 +113,7 @@ def evaluate(env, policy, *, designs=None, seeds=None, trajectory=False, diagnos
     center = (p + z * z / (2 * n)) / den
     half = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / den
     report = {
+        "initialization": initialization,
         "manifest": env.manifest(),
         "seeds": seeds,
         "designs": env.designs,

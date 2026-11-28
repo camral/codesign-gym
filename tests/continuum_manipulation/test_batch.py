@@ -38,9 +38,9 @@ def test_native_batch_matches_independent_worlds_and_partial_reset():
         initial["tip_pose"][:, :3], [[0, 0, 0.08], [0, 0, 0.11], [0, 0, 0.11]], atol=1e-7
     )
     tensions = [[0.4, 0.1], [0.3, 0.1, 0.2], [0.2, 0.1, 0.3, 0.1]]
-    batch.set_tensions(tensions)
+    batch.set_actions(tensions)
     for ref, command in zip(refs, tensions):
-        ref.set_tensions([command])
+        ref.set_actions([command])
 
     def compare():
         actual = batch.snapshot()
@@ -64,7 +64,7 @@ def test_native_batch_matches_independent_worlds_and_partial_reset():
     commands = batch.control.gvs.u.numpy().copy()
     for invalid in ([[0.1], *tensions[1:]], [[-1, 0], *tensions[1:]], [[np.nan, 0], *tensions[1:]]):
         with pytest.raises(ValueError):
-            batch.set_tensions(invalid)
+            batch.set_actions(invalid)
         np.testing.assert_array_equal(batch.control.gvs.u.numpy(), commands)
     with pytest.raises(ValueError):
         batch.reset([1, 0, 0])

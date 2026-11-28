@@ -10,6 +10,8 @@ import pymeshlab
 import warp as wp
 from pxr import Usd, UsdGeom
 
+from .shell import shell_mass_properties
+
 
 @lru_cache(maxsize=8)
 def bunny_mesh(height, target_faces=1000):
@@ -58,6 +60,20 @@ def bunny_mesh(height, target_faces=1000):
     }
 
 
+@lru_cache(maxsize=8)
+def bunny_shell_properties(height, thickness, density, spacing, device):
+    # Physical properties use the full asset, independently of collision decimation.
+    mesh, manifest = bunny_mesh(height, 0)
+    return shell_mass_properties(
+        mesh.vertices,
+        mesh.indices,
+        thickness=thickness,
+        density=density,
+        spacing=spacing,
+        device=device,
+    ) | {"source_geometry_sha256": manifest["geometry_sha256"]}
+
+
 def add_scene(builder, config, offset):
     s = config.scene
     table = builder.add_shape_box(
@@ -74,8 +90,20 @@ def add_scene(builder, config, offset):
     )
     if s.object_kind == "bunny":
         mesh, manifest = bunny_mesh(s.object_height, s.object_faces)
-        mass, com = s.object_mass, mesh.com
-        inertia = np.asarray(mesh.inertia) * (mass / mesh.mass)
+        if s.object_shell_thickness is not None:
+            properties = bunny_shell_properties(
+                s.object_height,
+                s.object_shell_thickness,
+                s.object_density,
+                s.object_shell_spacing,
+                wp.get_device().alias,
+            )
+            mass, com = properties["mass_kg"], properties["com_m"]
+            inertia = np.asarray(properties["inertia_about_com_kg_m2"])
+            manifest = manifest | {"mass_properties": properties}
+        else:
+            mass, com = s.object_mass, mesh.com
+            inertia = np.asarray(mesh.inertia) * (mass / mesh.mass)
         body = builder.add_link(
             xform=wp.transform(
                 (s.object_pose[0], offset + s.object_pose[1], 0.002),

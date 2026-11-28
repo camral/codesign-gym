@@ -146,7 +146,7 @@ class ContinuumManipulationVectorEnv(CoDesignVecEnv):
             self.goals[i, :2] = goal[:2]
             self.goals[i, 3:] = Rotation.from_euler("z", goal[2]).as_quat()
         self.backend.reset(selected, starts)
-        # A fixed initialization controller holds Panda home and supplies zero tendon force.
+        # A fixed initialization controller holds Franka home and supplies zero tendon force.
         if self.config.robot.arm_enabled:
             lo, hi = (
                 self.backend.model.joint_limit_lower.numpy(),

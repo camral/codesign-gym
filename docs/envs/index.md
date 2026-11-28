@@ -11,6 +11,7 @@ Made for co-design.
 | [Ball Catcher](ball_catcher/index.md) | `BallCatcher-Pitch`, `-Arc`, `-Fielding` | Link geometry | Catch a thrown ball |
 | [Solar Panel Cleaner](panel_cleaner/index.md) | `SolarCleaner-Reach`, `-Stability`, `-Traverse` | Leg and arm link geometry | Walk to panels and clean them |
 | [Truck Unloading Line](truck_unload/index.md) | `TruckUnload-Single`, `-Multi` | Column and arm lengths of each robot | Unload and stack boxes |
+| [Continuum manipulation](continuum_manipulation/index.md) | `ContinuumManipulation-<LiftFixed/LiftVaried/PickPlace><State/Sensors>` (6 ids) | Serial soft/rigid body, tendons, passive joints, and pose sensors | Lift or pick-and-place |
 | [NeroGrasp](nerograsp/index.md) | `NeroGrasp-<Object>` (13 ids) | Fingertip meshes | Grasp and lift small objects |
 | [Shape-shifting Hand: Rotate](rotate_in_hand/index.md) | `RotateInHand-Cube` | Pad heights, finger spacing and width | Turn an object to goal angles |
 | [Shape-shifting Hand: Pick Up](hand_pick_up/index.md) | `HandPickUp-Cube`, `-Hammer`, `-SmallHammer` | Pad heights, finger spacing and width | Lift and turn an object |
@@ -44,6 +45,7 @@ Classic MuJoCo tasks with a body you can reshape.
 ball_catcher/index
 panel_cleaner/index
 truck_unload/index
+continuum_manipulation/index
 nerograsp/index
 rotate_in_hand/index
 hand_pick_up/index

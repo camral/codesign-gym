@@ -1,4 +1,4 @@
-"""Tendon-driven S-bend, wrapping, and arm-lift probe for a fixed bunny scene.
+"""Lift a bunny with a tendon-driven continuum robot mounted on a Franka arm.
 
 This controller uses permitted configuration observations. Its proximal soft
 modules lower the grasping section while keeping the rigid wrist above the
@@ -19,7 +19,7 @@ from envs.continuum_manipulation.evaluation import evaluate, write_report
 from envs.continuum_manipulation.rendering import render_replay
 from envs.continuum_manipulation.vector_env import ContinuumManipulationVectorEnv
 
-# Newton IK solutions for the pinned Panda USD. The flange points along +y:
+# Newton IK solutions for the pinned Franka USD. The flange points along +y:
 # initial position (0.48, -0.13, 0.16), lifted position (0.48, -0.13, 0.37).
 HOME = np.array(
     [
@@ -44,6 +44,25 @@ LIFT = np.array(
     ]
 )
 SCALES = np.array([1.0, 0.9, 0.8])
+# Clearance for the 19 cm bunny: flange heights 0.27 m and 0.48 m.
+HOLLOW_HOME = [
+    0.29379654,
+    0.55860704,
+    -0.88466656,
+    -2.0885255,
+    1.3771958,
+    0.9468172,
+    -2.6396575,
+]
+HOLLOW_LIFT = [
+    0.4810562,
+    0.08119802,
+    -1.0389643,
+    -2.0400581,
+    1.3319057,
+    1.0588803,
+    -2.1640897,
+]
 
 
 def smooth(value):
@@ -68,9 +87,10 @@ def designs(config):
     return result
 
 
-class PandaLift:
-    def __init__(self, env, wrap_force=22.0, hold_force=30.0):
+class FrankaLift:
+    def __init__(self, env, wrap_force=22.0, hold_force=30.0, *, home=HOME, lift=LIFT):
         self.env, self.wrap_force, self.hold_force = env, wrap_force, hold_force
+        self.home, self.lift = np.asarray(home), np.asarray(lift)
 
     def reset(self, mask=None):
         if mask is None:
@@ -87,7 +107,7 @@ class PandaLift:
     def __call__(self, obs):
         t = self.time
         dt = self.env.config.physics.control_dt
-        target = HOME + smooth((t[:, None] - 5.0) / 2.0) * (LIFT - HOME)
+        target = self.home + smooth((t[:, None] - 5.0) / 2.0) * (self.lift - self.home)
         self.integral = np.clip(self.integral + dt * 2 * (target - obs["arm_q"]), -0.2, 0.2)
         action = np.zeros((3, 27))
         action[:, -7:] = np.clip(
@@ -119,51 +139,94 @@ class PandaLift:
             action[:, 4 * segment] = np.maximum(effort, 0)
             action[:, 4 * segment + 2] = np.maximum(-effort, 0)
         if round(t[0] / dt) % 25 == 0:
-            print(f"t={t[0]:.2f}s hold={obs['task'][:, 1].tolist()}", flush=True)
+            print(
+                f"controller_t={t[0]:.2f}s elapsed={self.env.tasks.time.tolist()} "
+                f"hold={obs['task'][:, 1].tolist()} failed={self.env.tasks.failed.tolist()}",
+                flush=True,
+            )
         self.time += dt
         return action
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--panda-assets", required=True)
+    parser.add_argument("--franka-assets", required=True)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--dt", type=float, default=0.001)
     parser.add_argument("--spacing", type=float, default=0.015)
     parser.add_argument("--wrap-force", type=float, default=22.0)
     parser.add_argument("--hold-force", type=float, default=30.0)
     parser.add_argument("--seed", type=int, default=6000)
-    parser.add_argument("--output", default="continuum-panda-lift.json")
+    parser.add_argument("--payload", choices=("hollow-tpu", "lightweight"), default="hollow-tpu")
+    parser.add_argument("--home-joints", type=float, nargs=7)
+    parser.add_argument("--lift-joints", type=float, nargs=7)
+    parser.add_argument("--object-height", type=float)
+    parser.add_argument("--shell-thickness", type=float, default=None)
+    parser.add_argument("--material-density", type=float, default=1220.0)
+    parser.add_argument("--shell-spacing", type=float, default=0.000125)
+    parser.add_argument("--output", default="continuum-franka-lift.json")
     parser.add_argument(
         "--image", action="store_true", help="Render terminal states with Newton RTX"
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
+    hollow = args.payload == "hollow-tpu"
+    if args.home_joints is None:
+        args.home_joints = HOLLOW_HOME if hollow else HOME.tolist()
+    if args.lift_joints is None:
+        args.lift_joints = HOLLOW_LIFT if hollow else LIFT.tolist()
+    if args.object_height is None:
+        args.object_height = 0.19 if hollow else 0.12
+    if args.shell_thickness is None and hollow:
+        args.shell_thickness = 0.002
+    return args
+
+
+def main():
+    args = parse_args()
     c = Config(
         morphology=MorphologyConfig(soft_modules=5, tendon_capacity=20),
-        robot=RobotSetupConfig(True, args.panda_assets, tuple(HOME)),
+        robot=RobotSetupConfig(True, args.franka_assets, tuple(args.home_joints)),
     )
     c = replace(
         c,
-        scene=replace(c.scene, object_pose=(0.54, 0.0, 0.0)),
+        scene=replace(
+            c.scene,
+            object_pose=(0.54, 0.0, 0.0),
+            object_height=args.object_height,
+            object_mass=None if args.shell_thickness is not None else c.scene.object_mass,
+            object_shell_thickness=args.shell_thickness,
+            object_density=args.material_density,
+            object_shell_spacing=args.shell_spacing,
+        ),
         physics=replace(c.physics, dt=args.dt, collision_spacing=args.spacing),
     )
     env = ContinuumManipulationVectorEnv(c, num_envs=3, device=args.device)
     report, replay = evaluate(
         env,
-        PandaLift(env, args.wrap_force, args.hold_force),
+        FrankaLift(
+            env, args.wrap_force, args.hold_force, home=args.home_joints, lift=args.lift_joints
+        ),
         designs=designs(c),
         seeds=list(range(args.seed, args.seed + 3)),
         trajectory=True,
         diagnostics=True,
+        require_valid_initialization=True,
     )
     report["controller"] = {
-        "name": "panda_s_bend_wrap",
+        "name": "franka_s_bend_wrap",
+        "payload": args.payload,
         "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "wrap_force": args.wrap_force,
         "hold_force": args.hold_force,
-        "home": HOME,
-        "lift": LIFT,
+        "home": args.home_joints,
+        "lift": args.lift_joints,
         "stiffness_scales": SCALES,
+    }
+    bodies = env.backend.object_bodies
+    report["object_dynamics"] = {
+        "mass_kg": env.backend.model.body_mass.numpy()[bodies],
+        "com_m": env.backend.model.body_com.numpy()[bodies],
+        "inertia_about_com_kg_m2": env.backend.model.body_inertia.numpy()[bodies],
     }
     write_report(args.output, report, replay)
     if args.image:

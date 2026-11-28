@@ -76,11 +76,11 @@ class ContinuumSoftRobotBatch:
             self.solver.sync_kinematics(self.state)
             wp.synchronize_device(self.model.device)
 
-    def set_tensions(self, tensions: Sequence[Sequence[float]]) -> None:
-        """Set one finite, nonnegative force in newtons per tendon; no clipping."""
-        if len(tensions) != len(self.robots):
-            raise ValueError("provide one tension vector per world")
-        rows = [np.asarray(row, dtype=np.float64) for row in tensions]
+    def set_actions(self, actions: Sequence[Sequence[float]]) -> None:
+        """Set per-world actuator commands: finite, nonnegative tendon forces in newtons."""
+        if len(actions) != len(self.robots):
+            raise ValueError("provide one action vector per world")
+        rows = [np.asarray(row, dtype=np.float64) for row in actions]
         for row, robot in zip(rows, self.robots, strict=True):
             if row.shape != (robot.num_actuators,) or not np.isfinite(row).all() or (row < 0).any():
                 raise ValueError("each world needs a finite nonnegative tension per tendon")

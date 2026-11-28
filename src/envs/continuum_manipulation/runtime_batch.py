@@ -12,7 +12,7 @@ from newton_cosserat.gvs.kinematics import GVSKinematics
 from newton_cosserat.solvers import SolverCoupledSAP, SolverGVS
 from scipy.spatial.transform import Rotation
 
-from .arm_catalog import EFFORT, panda_builder
+from .arm_catalog import EFFORT, franka_builder
 from .compiler import compile_robot
 from .scene import add_scene
 
@@ -39,7 +39,7 @@ class ManipulationBatch:
             builder = newton.ModelBuilder()
             arm = None
             if config.robot.arm_enabled:
-                arm, tool, self.asset_manifest["arm"] = panda_builder(
+                arm, tool, self.asset_manifest["arm"] = franka_builder(
                     config.robot.asset_directory, config.robot.home_joint_positions
                 )
             alignment = wp.transform(
@@ -215,7 +215,7 @@ class ManipulationBatch:
                 selected = participant.implicit_actuators.numpy()
                 dofs = native.jnt_dofadr[native.actuator_trnid[selected, 0]]
                 if len(selected) != 7 or sorted(dofs.tolist()) != list(range(7)):
-                    raise ValueError("Panda requires one implicit position drive per joint")
+                    raise ValueError("Franka requires one implicit position drive per joint")
                 self.arm_drive_dofs = dofs
                 self.arm_drive_gears = native.actuator_gear[selected, 0].copy()
                 start = (
