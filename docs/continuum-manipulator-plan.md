@@ -1,6 +1,17 @@
 # Continuum manipulator co-design: implementation plan
 
-Status: implementation plan, carried onto the branch stacked on [dependency PR #1](https://github.com/camral/codesign-gym/pull/1) on 28 November 2026, incorporating the earlier review decisions. This document specifies a new environment family; the simulator integration and environment IDs below are not implemented yet. Numerical defaults and the choice of the single rigid-arm model remain proposals. Hardware costs are excluded from the first version; native heterogeneous batching is required.
+Status: implementation plan, carried onto the branch stacked on [dependency PR #1](https://github.com/camral/codesign-gym/pull/1) on 28 November 2026, incorporating the earlier review decisions. This document specifies a new environment family; the minimal free-space simulator backend is implemented, while the environment IDs below are not registered yet. Numerical defaults and the choice of the single rigid-arm model remain proposals. Hardware costs are excluded from the first version; native heterogeneous batching is required.
+
+Implementation progress (28 November 2026): the initial free-space `ContinuumBatch`
+backend and runnable example now exist. Three native heterogeneous worlds combine
+one soft segment, two soft segments, and a soft/rigid/soft chain with a passive
+hinge, using 18/36/37 coordinates and 2/3/4 explicit tendons. CPU/CUDA regression
+checks compare the batch with independent simulations and verify partial-reset
+isolation. The optional dependency pins [Cosserat compatibility PR #94](https://github.com/phi-lab-research/newton-cosserat/pull/94).
+See the [backend README](../src/envs/continuum_manipulation/README.md) for setup and
+limits. The full environment IDs, contact scene, rigid arm, sensing, and tasks
+remain unimplemented; this completes the initial batching fixture, not all of M0.
+
 
 ## 1. Scope and agreed decisions
 
@@ -65,7 +76,7 @@ Initially inspected Co-Design Gym at `39ac37f` and Newton Cosserat at commit `4b
 
 **The dependency prerequisite is implemented in [PR #1](https://github.com/camral/codesign-gym/pull/1); this branch starts from its reviewed head `fef8616`.** The package now pins Newton development revision `b3528c6cc5d8fc261f59963890084abebce86cfc` (`1.9.0.dev0`), retains MuJoCo/MuJoCo Warp 4.0.1, and requires Warp >=1.19.0 and JAX >=0.10.0. The optional MorphHand extra pins the compatible MuJoCo Warp collision-fix port. Existing environment CPU/CUDA checks and viewer checks are recorded in the prerequisite PR, including its known unrelated test failures. The PR remains open; stacking does not imply it has merged.
 
-**Cosserat compatibility is still the first integration gate.** The inspected [Cosserat dependency specification](https://github.com/phi-lab-research/newton-cosserat/blob/d77d55258fd85a76f29bc2528f849aaa2f17cb96/pyproject.toml) requires `newton>=1.8,<1.9`, `warp-lang>=1.19.0`, `jax>=0.10.0`, and `soromox>=0.6.0,<1.0` with Python `>=3.11,<3.14`. Update and validate Cosserat against the pinned Newton development revision before declaring the continuum extra compatible. The user has approved this development-version direction. Resolve the declared requirements coherently; do not bypass dependency resolution. Existing Co-Design Gym regression results do not establish Cosserat compatibility.
+**Cosserat compatibility is still the first integration gate.** The inspected [Cosserat dependency specification](https://github.com/phi-lab-research/newton-cosserat/blob/d77d55258fd85a76f29bc2528f849aaa2f17cb96/pyproject.toml) requires `newton>=1.8,<1.9`, `warp-lang>=1.19.0`, `jax>=0.10.0`, and `soromox>=0.6.0,<1.0` with Python `>=3.11,<3.14`. Cosserat compatibility fixes are implemented in PR #94 and pinned by the `continuum` extra, including the new mimic-joint representation and MuJoCo Warp 4 derivative interfaces. The initial heterogeneous and selected contact/MuJoCo integration checks pass; full task acceptance remains outstanding. The user has approved this development-version direction. Resolve the declared requirements coherently; do not bypass dependency resolution. Existing Co-Design Gym regression results do not establish Cosserat compatibility.
 
 Build the continuum integration on that prerequisite PR and add a lazy `continuum` extra pinned to a tested Cosserat commit containing the selected contact model. Pin arm/object assets, inspect redistribution terms, and keep asset downloads out of normal reset calls.
 
@@ -138,7 +149,14 @@ Upstream's [heterogeneous manipulation example](https://github.com/phi-lab-resea
 
 This restriction addresses a real transmission limitation: in the inspected local SoRoMoX source at `8454769c0d5e3665d1f3f1d97e2a2fc3a6232bac`, `GVS._threadlike_actuation_matrix` fills joint rows with zero and `_threadlike_path_lengths` integrates link contributions without a joint-crossing path term. An offset path through a moving hinge would need additional geometry and the corresponding joint torque. Tendons confined to either side avoid that missing crossing term. A passive joint still responds to gravity, contacts, and coupled body motion.
 
-Local execution is **not yet validated**. A CPU smoke-check attempt on 27 November 2026 stopped during `SolverGVS` import: local Newton Cosserat `7011fb6f2072470f8fbf64b7cfdc82f6c85d0726` expects `launch_gvs_threadlike_actuation_force`, absent from its installed SoRoMoX 0.5.0. That local solver also uses the older single-robot API. The compatibility work must align Newton Cosserat and SoRoMoX, then run a mixed-batch fixture with fixed/revolute connections, all-strain soft links, rigid inserts, confined tendon paths, and partial resets. CPU/CUDA checks must cover finite dynamics, damping, reactions, coordinate maps, and agreement with independent reference simulations. No joint rollout passed in this planning review.
+The initial integration now runs with SoRoMoX 0.6.0 and the Cosserat revision
+pinned by the `continuum` extra. A mixed all-strain soft/rigid/revolute batch
+passes CPU/CUDA checks for finite motion, passive hinge response, upright mounting,
+and agreement with independent worlds, including continuation after a masked
+reset. Tendon paths remain confined to each side of the hinge. Contact reactions,
+hard stops, topology-changing resets, and full task observations remain subsequent
+acceptance checks; the older local SoRoMoX 0.5.0 import failure is no longer the
+integration baseline.
 
 Expose passive joint coordinates only in the configuration setting. In the pose-sensor setting, installed centerline poses can reveal their effects through observation history; there are no additional internal joint encoders. A sensor at a joint boundary uses its declared segment side to distinguish the two material frames. Rigid-arm encoders remain available in both settings. Include joint collision filtering and padding from the outset. Independently motorized backbone joints remain outside this tendon-driven backbone specification.
 

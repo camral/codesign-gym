@@ -56,6 +56,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Initial continuum backend; pinned compatibility branch until its upstream PR merges.
+continuum = [
+    "newton-cosserat @ git+ssh://git@github.com/phi-lab-research/newton-cosserat.git@3be8714290977fc7d943a80d68ac004bf90dc6d8",
+    "soromox==0.6.0",
+]
+continuum-cuda13 = ["codesign-gym[continuum]", "jax[cuda13]>=0.10.0"]
 # The Pokemon Showdown env wraps the pokemon-codesign-env package (which bundles Pokemon Showdown +
 # poke-env and its server-owning, process-sharded vectorization). It is not on a public index, so
 # it is pulled straight from git; pip fetches the package and its Showdown submodule source. The
@@ -103,6 +109,7 @@ where = ["src"]
 exclude = ["envs.soft_walker.handoff*", "envs.soft_walker.runs*"]
 
 [tool.setuptools.package-data]
+"envs.continuum_manipulation" = ["README.md"]
 "envs.ball_catcher" = ["assets/*/*.xml", "assets/ant_reacher/rocky_textured/*.png"]
 "envs.soft_walker" = [
     "README.md", "NOTICE.md", "requirements-tested.txt", "docs/*.md", "diagnostics/*.md", "third_party/*.md", "viewer/*.md",
