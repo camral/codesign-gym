@@ -29,8 +29,6 @@ uv pip install -e .
 ```
 
 The base install uses MuJoCo 4.0.1 and a pinned Newton development revision.
-See the [dependency upgrade record](docs/newton-dependency-upgrade.md) for tested
-versions, regression commands, and the separate legacy notebook/fork setup.
 
 ⚠️🚫🐍 **Instructions may not work with Conda, so do not use it.**
 
@@ -140,14 +138,14 @@ Most environments run on the base install. A few need an extra step:
 
 | Environments | Extra step |
 |---|---|
-| Shape-shifting Hand (`RotateInHand-*`, `HandPickUp-*`) | Included in the base install with upstream MuJoCo Warp. The optional collision-fix fork currently conflicts with MuJoCo 4; see the [dependency record](docs/newton-dependency-upgrade.md). |
+| Shape-shifting Hand (`RotateInHand-*`, `HandPickUp-*`) | Install the MuJoCo Warp 4.0.1 collision fixes with `pip install -e './codesign-gym[morphhand]'`. |
 | Racing (`Racing-*`) | `pip install --no-deps jax-pf@git+https://github.com/hzheng40/jax_pf f1tenth_gym_jax@git+https://github.com/f1tenth/f1tenth_gym_jax` |
 | JAX on an NVIDIA GPU (Racing, Warehouse) | `codesign-gym-install-jax-gpu` |
 | Pokémon (`Pokenv-*`) | Install Node.js 22 or later, then do the steps in [Pokémon](#pokémon). |
 | Tests | `pip install -e './codesign-gym[dev]'`, then `pytest` |
 | RL tutorial (`notebooks/`) | `pip install -e './codesign-gym[tutorial]'` |
 
-The `morphhand` extra replaces `mujoco-warp` with a fork for every environment in that Python environment.
+The `morphhand` extra installs a [pinned MuJoCo Warp 4.0.1 fork](https://github.com/mstoelzle/mujoco_warp/commit/51b314816655898cabab4c7d7a877999d08a6bdc) with the small-heightfield contact and GJK witness fixes. It applies to every MuJoCo environment in that Python environment and is also included in the `all` extra.
 `codesign-gym-install-jax-gpu` picks the CUDA version for your GPU and driver (`--dry-run` shows the command first).
 
 #### Custom Installation (e.g. for Pokémon)

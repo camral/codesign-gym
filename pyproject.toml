@@ -49,7 +49,7 @@ dependencies = [
     "jax>=0.10.0",
     # SoftWalker's default 3D frames (envs/soft_walker/render3d.py over viewer/view_newton.py). Headless Linux needs
     # EGL (see src/envs/soft_walker/README.md); without an OpenGL context render() falls back to the 2D Pillow view.
-    # Newton 1.8 requires MuJoCo 3.17; this development revision supports 4.0.1.
+    # Pin the Newton development revision that supports MuJoCo 4.0.1.
     "newton @ git+https://github.com/newton-physics/newton.git@b3528c6cc5d8fc261f59963890084abebce86cfc",
     "pyglet>=2.1.6,<3",
     "imgui-bundle>=1.92.0",
@@ -70,21 +70,13 @@ showdown = [
 # The F1TENTH vehicle co-design env wraps f1tenth_gym_jax (+ its git-only jax_pf LiDAR
 # ray-marcher). Both are pulled from git. Their older JAX bounds conflict with the
 # base package; the historical --no-deps setup is not validated against this stack.
-# See docs/newton-dependency-upgrade.md for the resolution limits.
 f1tenth = [
     "jax-pf @ git+https://github.com/hzheng40/jax_pf",
     "f1tenth_gym_jax @ git+https://github.com/f1tenth/f1tenth_gym_jax",
 ]
-# The Shape-shifting Hand envs (rotate_in_hand, hand_pick_up) run on upstream mujoco-warp, but
-# its heightfield collision has two faults they hit: it keeps at most two contacts per pad, since
-# the spread check of contacts 3 and 4 scales with the pad's size, and EPA's side-wall fix-up
-# reports bogus deep contacts for box objects against a pad, which launch them. This extra swaps
-# in mujoco_warp with both fixed: the fork's `integration_gjk_fix` branch (upstream main plus
-# those two fixes), tracked by branch name, not commit. Its current version is below
-# MuJoCo Warp 4, so this extra (and all) cannot resolve with the base stack until the
-# fork is updated. The separate legacy notebook setup is documented in
-# docs/newton-dependency-upgrade.md.
-morphhand = ["mujoco-warp @ git+https://github.com/y-tsvetkov/mujoco_warp.git@integration_gjk_fix"]
+# Shape-shifting Hand needs four contacts per small heightfield pad and corrected
+# GJK witness points. This MuJoCo Warp 4.0.1 port carries the original MorphHand fixes.
+morphhand = ["mujoco-warp @ git+https://github.com/mstoelzle/mujoco_warp.git@51b314816655898cabab4c7d7a877999d08a6bdc"]
 # ruff and mypy check the soft_walker package only (see [tool.ruff] and mypy-soft.ini).
 dev = ["pytest>=7", "pytest-cov", "ruff==0.17.0", "mypy==2.4.0", "gymnasium[mujoco]>=1.2.3"]
 # notebooks/: PPO logs to TensorBoard; the notebook needs a Jupyter kernel.
