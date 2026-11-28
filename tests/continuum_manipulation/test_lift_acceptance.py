@@ -38,6 +38,9 @@ def test_heterogeneous_panda_lift_and_continuous_hold(tmp_path):
     report = json.loads(report_path.read_text())
     assert report["success_rate"] == 1
     assert report["manifest"]["task"]["hold_duration"] == 2.5
+    assert report["manifest"]["task"]["lift_height"] == 0.10
+    assert report["manifest"]["task"]["horizon"] == 15
+    assert report["manifest"]["physics"]["dt"] == 0.001
     for result in report["episodes"]:
         assert result["success"] and not result["numerical_error"]
         assert result["maximum_hold"] >= 2.5 - 1e-10

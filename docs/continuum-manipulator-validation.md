@@ -13,6 +13,8 @@ an NVIDIA RTX 5090. Panda assets were cached from NVIDIA's Isaac 6.2 USD bundle.
 - CUDA continuum suite: 14 passed, including heterogeneous contact stepping,
   sensor observations, variable tendon counts, passive hinges, topology-changing
   partial resets, and Panda attachment/continuation.
+- Full CUDA physical acceptance: passed twice in separate fresh processes,
+  each covering three heterogeneous designs at the default 1 ms timestep.
 - Targeted existing package tests: 51 passed, 2 skipped across seeding,
   embodiment batching, removed-keyword validation, and construction/factory
   behavior. One SolarCleaner check first encountered the sandbox's read-only
@@ -104,30 +106,49 @@ active at degree two with 13 Gaussian points. Twenty explicit threadlike
 tendons terminate at module boundaries.
 
 The controller bends the first two modules into an S over 1.5 s, closes the
-distal loop from 1.5–3.5 s, and raises the Panda wrist from 4.5–6.0 s. Proximal
-strain feedback produces ideal tendon forces; distal closing commands use
-22 N times each world's stiffness scale. Peak proximal tensions reach about
-149 N. The arm uses its unchanged torque limits. The bunny remains 12 cm tall
+distal loop from 1.5–3.5 s, tightens it from 3.5–4.25 s, and raises the Panda
+wrist from 5–7 s. Proximal strain feedback produces ideal tendon forces; distal
+commands rise from 22 N during closing to 30 N during tightening, multiplied
+by each world's stiffness scale. The episode uses the planned 15 s horizon.
+Peak proximal tensions reach about 150 N. The arm uses its unchanged torque limits. The bunny remains 12 cm tall
 and 50 g, with friction 0.8 and the 1000-face collision mesh. Initialization
 starts with a straight, ungrasped backbone and rejects robot/object contact.
 
-The initial 2 ms tuning run and the public example at the original 1 ms timestep
-both achieved success in all three lanes, using seeds 6000–6002. The 1 ms run
-reported:
+Before adding the tightening phase, the 22 N controller passed once at 2 ms
+and once at 1 ms, using seeds 6000–6002. However, a fresh-process repeat passed
+only one of three lanes. One bunny slipped out, and another had reached only
+2.43 s of continuous hold when the shortened 9 s probe ended. This motivated
+the tighter grip and slower lift; restoring the planned 15 s horizon alone
+would not repair the dropped grasp.
+
+The revised controller passed all three lanes at 2 ms without an interrupted
+hold or numerical failure. Completion times were 8.532/8.554/8.620 s and maximum
+COM lifts were 21.02/20.64/20.16 cm. Peak contact counts were 1341/1335/1317.
+
+The public fresh-process acceptance test then passed at the default **1 ms**
+timestep, using the same seeds. It reported:
 
 | Stiffness scale | Maximum COM lift | Successful completion | Continuous hold | Positive mechanical work |
 |---|---|---|---|---|
-| 1.0 | 20.69 cm | 7.846 s | 2.5 s | 25.86 J |
-| 0.9 | 20.67 cm | 7.845 s | 2.5 s | 26.14 J |
-| 0.8 | 19.00 cm | 8.584 s | 2.5 s | 25.59 J |
+| 1.0 | 21.31 cm | 8.530 s | 2.5 s | 28.63 J |
+| 0.9 | 21.03 cm | 8.542 s | 2.5 s | 27.89 J |
+| 0.8 | 20.78 cm | 8.548 s | 2.5 s | 26.62 J |
 
-No lane had a numerical failure. Peak contact counts were 1296, 1295, and 1290,
-above the old 1024-row allocation. The softest lane had one interrupted hold
-before achieving the complete 2.5-second interval. Recorded qualifying samples
-showed zero table and arm contact force; support came from the soft backbone.
-The success predicate ran at every physics step with the unchanged 10 cm COM
-threshold and 2.5-second duration. There is no object weld, retention spring,
-object pose command, or prescribed backbone motion.
+No lane dropped the object, saturated an arm drive, or had a numerical failure.
+Peak contact counts were 1350/1317/1309, above the old 1024-row allocation.
+Recorded qualifying samples showed zero aggregate table and arm contact load;
+support came from the soft backbone. The success predicate ran at every physics
+step with the unchanged 10 cm COM threshold and 2.5-second duration. There is no
+object weld, retention spring, object pose command, or prescribed backbone motion.
+
+An unchanged fresh-process repeat also passed all three lanes with zero drops
+and numerical failures. Maximum lifts were 20.44/20.94/20.73 cm, completion times
+8.558/8.551/8.558 s, and peak contact counts 1298/1307/1307. Controller metadata
+and source hash, configuration/dependency/asset manifest, seeds, and designs
+matched the first run. Both acceptance runs verified zero aggregate table/arm
+load in recorded holding samples. Their success outcomes reproduce; their
+contact trajectories and work values are not bitwise identical. These are
+repeated runs of one fixture, not independent held-out scene trials.
 
 The example writes dependency/asset/configuration records, designs, controller
 metadata, raw metrics, and a privileged trajectory. An opt-in acceptance test

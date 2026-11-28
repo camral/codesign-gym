@@ -69,8 +69,8 @@ def designs(config):
 
 
 class PandaLift:
-    def __init__(self, env, wrap_force=22.0):
-        self.env, self.wrap_force = env, wrap_force
+    def __init__(self, env, wrap_force=22.0, hold_force=30.0):
+        self.env, self.wrap_force, self.hold_force = env, wrap_force, hold_force
 
     def reset(self, mask=None):
         if mask is None:
@@ -87,13 +87,16 @@ class PandaLift:
     def __call__(self, obs):
         t = self.time
         dt = self.env.config.physics.control_dt
-        target = HOME + smooth((t[:, None] - 4.5) / 1.5) * (LIFT - HOME)
+        target = HOME + smooth((t[:, None] - 5.0) / 2.0) * (LIFT - HOME)
         self.integral = np.clip(self.integral + dt * 2 * (target - obs["arm_q"]), -0.2, 0.2)
         action = np.zeros((3, 27))
         action[:, -7:] = np.clip(
             2 * (target + self.integral - self.lower) / (self.upper - self.lower) - 1, -1, 1
         )
-        action[:, [8, 12, 16]] = smooth((t[:, None] - 1.5) / 2) * self.wrap_force * SCALES[:, None]
+        action[:, [8, 12, 16]] = (
+            smooth((t[:, None] - 1.5) / 2) * self.wrap_force
+            + smooth((t[:, None] - 3.5) / 0.75) * (self.hold_force - self.wrap_force)
+        ) * SCALES[:, None]
         action[:, [11, 15, 19]] = (
             smooth(t[:, None] / 0.3) * np.array([3.0, 1.0, 0.0]) * SCALES[:, None]
         )
@@ -128,6 +131,7 @@ def main():
     parser.add_argument("--dt", type=float, default=0.001)
     parser.add_argument("--spacing", type=float, default=0.015)
     parser.add_argument("--wrap-force", type=float, default=22.0)
+    parser.add_argument("--hold-force", type=float, default=30.0)
     parser.add_argument("--seed", type=int, default=6000)
     parser.add_argument("--output", default="continuum-panda-lift.json")
     args = parser.parse_args()
@@ -137,14 +141,13 @@ def main():
     )
     c = replace(
         c,
-        task=replace(c.task, horizon=9.0),
         scene=replace(c.scene, object_xy=(0.54, 0.0)),
         physics=replace(c.physics, dt=args.dt, collision_spacing=args.spacing),
     )
     env = ContinuumManipulationVectorEnv(c, num_envs=3, device=args.device)
     report, replay = evaluate(
         env,
-        PandaLift(env, args.wrap_force),
+        PandaLift(env, args.wrap_force, args.hold_force),
         designs=designs(c),
         seeds=list(range(args.seed, args.seed + 3)),
         trajectory=True,
@@ -154,6 +157,7 @@ def main():
         "name": "panda_s_bend_wrap",
         "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "wrap_force": args.wrap_force,
+        "hold_force": args.hold_force,
         "home": HOME,
         "lift": LIFT,
         "stiffness_scales": SCALES,

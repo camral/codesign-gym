@@ -217,7 +217,9 @@ JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
 
 Two proximal soft modules form an S-bend below the wrist; three distal modules
 wrap around the bunny. The three worlds use different material stiffnesses in
-one heterogeneous GVS solve. The controller uses configuration observations,
+one heterogeneous GVS solve. Distal closing and tightening commands are
+22 N and 30 N times each world's stiffness scale. The wrist rises from 5–7 s. The
+episode horizon is 15 s. The controller uses configuration observations,
 ideal tendon forces, and bounded arm targets. It does not prescribe the object
 or backbone pose or apply a retention force. The 10 cm lift threshold and
 2.5-second continuous supported hold are unchanged. The report records designs,
@@ -227,9 +229,21 @@ backbone, and arm; these diagnostics never enter actor observations. The PNG
 shows each lane's first terminal frame, before subsequent autoresets.
 
 The fixture's timing and geometry are specific to the fixed bunny scene. The
-`--dt`, `--spacing`, and `--wrap-force` options support further checks; changing
-them is a new recorded experiment. This controller does not establish standalone
+`--dt`, `--spacing`, `--wrap-force`, and `--hold-force` options support further
+checks; changing them is a new recorded experiment. This controller does not establish standalone
 lifting, pose-sensor control, varied-pose grasping, or pick-and-place success.
+
+Run the full physical acceptance check in a fresh process:
+
+```bash
+CONTINUUM_LIFT_ACCEPTANCE=1 CONTINUUM_TEST_DEVICE=cuda:0 \
+  CONTINUUM_PANDA_ASSETS=/path/to/panda-cache JAX_PLATFORMS=cuda \
+  XLA_PYTHON_CLIENT_PREALLOCATE=false \
+  pytest tests/continuum_manipulation/test_lift_acceptance.py -q -s
+```
+
+This opt-in test takes several minutes. It checks all three designs at the
+default 1 ms timestep, including continuous hold and contact-load sources.
 
 ```bash
 python examples/continuum_manipulation/evaluate.py --random-designs --sensors \
