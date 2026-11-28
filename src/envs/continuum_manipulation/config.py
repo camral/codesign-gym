@@ -35,6 +35,7 @@ class MorphologyConfig:
 class RobotSetupConfig:
     arm_enabled: bool = False
     asset_directory: str | None = None
+    home_joint_positions: tuple[float, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -86,7 +87,7 @@ class PhysicsConfig:
     collision_spacing: float = 0.015
     contact_stiffness: float = 100000.0
     contact_dissipation: float = 5.0  # s/m, Hunt–Crossley convention
-    contact_capacity: int = 1024
+    contact_capacity: int = 2048
 
 
 @dataclass(frozen=True)
@@ -127,6 +128,10 @@ class Config:
 
         if not finite(asdict(self)):
             raise ValueError("configuration contains a nonfinite value")
+        if self.robot.home_joint_positions is not None and (
+            not self.robot.arm_enabled or len(self.robot.home_joint_positions) != 7
+        ):
+            raise ValueError("a custom home requires an enabled Panda and seven joint positions")
         if any(
             isinstance(v, bool) or not isinstance(v, int) or v < low
             for v, low in (

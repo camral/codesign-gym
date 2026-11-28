@@ -1,0 +1,171 @@
+"""Tendon-driven S-bend, wrapping, and arm-lift probe for a fixed bunny scene.
+
+This controller uses permitted configuration observations. Its proximal soft
+modules lower the grasping section while keeping the rigid wrist above the
+table. Success is measured by the environment's unchanged lift/hold predicate.
+"""
+
+import argparse
+import hashlib
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from envs.continuum_manipulation.config import Config, MorphologyConfig, RobotSetupConfig
+from envs.continuum_manipulation.embodiment import base_embodiment
+from envs.continuum_manipulation.evaluation import evaluate, write_report
+from envs.continuum_manipulation.rendering import render_replay
+from envs.continuum_manipulation.vector_env import ContinuumManipulationVectorEnv
+
+# Newton IK solutions for the pinned Panda USD. The flange points along +y:
+# initial position (0.48, -0.13, 0.16), lifted position (0.48, -0.13, 0.37).
+HOME = np.array(
+    [
+        0.2073907554,
+        0.8242798448,
+        -0.7732657194,
+        -2.0083885193,
+        1.4333988428,
+        0.9366129637,
+        -2.8173751831,
+    ]
+)
+LIFT = np.array(
+    [
+        0.4022752047,
+        0.3302581608,
+        -0.9997043014,
+        -2.0981576443,
+        1.3528832197,
+        0.9765651226,
+        -2.4300632477,
+    ]
+)
+SCALES = np.array([1.0, 0.9, 0.8])
+
+
+def smooth(value):
+    x = np.clip(value, 0, 1)
+    return x**3 * (10 + x * (-15 + 6 * x))
+
+
+def designs(config):
+    result = []
+    for scale in SCALES:
+        d = base_embodiment(config)
+        d["segment_radius_start"][1::2] = 0.008
+        d["segment_radius_end"][1::2] = 0.008
+        d["soft_young_modulus"][1::2] = 2e6 * scale
+        d["segment_length"][[1, 3]] = 0.08
+        d["segment_radius_start"][[1, 3]] = 0.012
+        d["segment_radius_end"][[1, 3]] = 0.012
+        d["soft_young_modulus"][[1, 3]] = 5e6 * scale
+        for key in ("tendon_route_start", "tendon_route_end"):
+            d[key][:8] *= 1.4
+        result.append(d)
+    return result
+
+
+class PandaLift:
+    def __init__(self, env, wrap_force=22.0):
+        self.env, self.wrap_force = env, wrap_force
+
+    def reset(self, mask=None):
+        if mask is None:
+            self.time = np.zeros(3)
+            self.integral = np.zeros((3, 7))
+            # Imported joint bounds are fixed calibration metadata.
+            b = self.env.backend
+            self.lower = b.model.joint_limit_lower.numpy()[b.arm_v[0]]
+            self.upper = b.model.joint_limit_upper.numpy()[b.arm_v[0]]
+        else:
+            self.time[mask] = 0
+            self.integral[mask] = 0
+
+    def __call__(self, obs):
+        t = self.time
+        dt = self.env.config.physics.control_dt
+        target = HOME + smooth((t[:, None] - 4.5) / 1.5) * (LIFT - HOME)
+        self.integral = np.clip(self.integral + dt * 2 * (target - obs["arm_q"]), -0.2, 0.2)
+        action = np.zeros((3, 27))
+        action[:, -7:] = np.clip(
+            2 * (target + self.integral - self.lower) / (self.upper - self.lower) - 1, -1, 1
+        )
+        action[:, [8, 12, 16]] = smooth((t[:, None] - 1.5) / 2) * self.wrap_force * SCALES[:, None]
+        action[:, [11, 15, 19]] = (
+            smooth(t[:, None] / 0.3) * np.array([3.0, 1.0, 0.0]) * SCALES[:, None]
+        )
+        for segment, angle in ((0, -1.2), (1, 1.2)):
+            desired = angle * smooth(t / 1.5)
+            bend = obs["q_soft"][:, 2 * segment + 1, 3]
+            rate = obs["qd_soft"][:, 2 * segment + 1, 3]
+            # EI * curvature / route radius plus strain feedback; commands
+            # remain ideal forces. No strain or object pose is prescribed.
+            effort = (
+                5e6 * np.pi * 0.012**4 / 4 / 0.08 / 0.0084 * desired
+                + 60 * (desired - bend)
+                - 2 * rate
+            ) * SCALES
+            action[:, 4 * segment + 3] = np.maximum(effort, 0)
+            action[:, 4 * segment + 1] = np.maximum(-effort, 0)
+            bend = obs["q_soft"][:, 2 * segment + 1, 6]
+            rate = obs["qd_soft"][:, 2 * segment + 1, 6]
+            effort = (-60 * bend - 2 * rate) * SCALES
+            action[:, 4 * segment] = np.maximum(effort, 0)
+            action[:, 4 * segment + 2] = np.maximum(-effort, 0)
+        if round(t[0] / dt) % 25 == 0:
+            print(f"t={t[0]:.2f}s hold={obs['task'][:, 1].tolist()}", flush=True)
+        self.time += dt
+        return action
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--panda-assets", required=True)
+    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--dt", type=float, default=0.001)
+    parser.add_argument("--spacing", type=float, default=0.015)
+    parser.add_argument("--wrap-force", type=float, default=22.0)
+    parser.add_argument("--seed", type=int, default=6000)
+    parser.add_argument("--output", default="continuum-panda-lift.json")
+    args = parser.parse_args()
+    c = Config(
+        morphology=MorphologyConfig(soft_modules=5, tendon_capacity=20),
+        robot=RobotSetupConfig(True, args.panda_assets, tuple(HOME)),
+    )
+    c = replace(
+        c,
+        task=replace(c.task, horizon=9.0),
+        scene=replace(c.scene, object_xy=(0.54, 0.0)),
+        physics=replace(c.physics, dt=args.dt, collision_spacing=args.spacing),
+    )
+    env = ContinuumManipulationVectorEnv(c, num_envs=3, device=args.device)
+    report, replay = evaluate(
+        env,
+        PandaLift(env, args.wrap_force),
+        designs=designs(c),
+        seeds=list(range(args.seed, args.seed + 3)),
+        trajectory=True,
+        diagnostics=True,
+    )
+    report["controller"] = {
+        "name": "panda_s_bend_wrap",
+        "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "wrap_force": args.wrap_force,
+        "home": HOME,
+        "lift": LIFT,
+        "stiffness_scales": SCALES,
+    }
+    write_report(args.output, report, replay)
+    Image.fromarray(render_replay(c, replay)).save(Path(args.output).with_suffix(".png"))
+    print(
+        [(r["success"], r["maximum_lift"], r["maximum_hold"]) for r in report["episodes"]],
+        flush=True,
+    )
+    env.close()
+
+
+if __name__ == "__main__":
+    main()

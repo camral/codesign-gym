@@ -10,6 +10,7 @@ class TaskState:
         self.initial_height = np.zeros(count)
         self.hold = np.zeros(count)
         self.maximum_hold = np.zeros(count)
+        self.maximum_lift = np.zeros(count)
         self.placement_hold = np.zeros(count)
         self.lift_confirmed = np.zeros(count, bool)
         self.success = np.zeros(count, bool)
@@ -24,6 +25,7 @@ class TaskState:
             "time",
             "hold",
             "maximum_hold",
+            "maximum_lift",
             "placement_hold",
             "lift_confirmed",
             "success",
@@ -58,6 +60,9 @@ class TaskState:
         self.numerical_error[error] = True
         self.failed[error | (active & ~workspace)] = True
         live = active & ~self.failed & ~self.success
+        self.maximum_lift[live] = np.maximum(
+            self.maximum_lift[live], height[live] - self.initial_height[live]
+        )
         lifted = (
             live & (height - self.initial_height >= c.lift_height) & ~table_support & robot_support
         )

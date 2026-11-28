@@ -1,0 +1,51 @@
+"""Opt-in physical lift acceptance; runs the public controller in a fresh process."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+
+@pytest.mark.skipif(
+    os.environ.get("CONTINUUM_LIFT_ACCEPTANCE") != "1",
+    reason="set CONTINUUM_LIFT_ACCEPTANCE=1 for the full physical grasp rollout",
+)
+def test_heterogeneous_panda_lift_and_continuous_hold(tmp_path):
+    assets = os.environ.get("CONTINUUM_PANDA_ASSETS")
+    if not assets:
+        pytest.skip("set CONTINUUM_PANDA_ASSETS to a prepared USD cache")
+    report_path = tmp_path / "panda-lift.json"
+    root = Path(__file__).resolve().parents[2]
+    subprocess.run(
+        [
+            sys.executable,
+            str(root / "examples/continuum_manipulation/panda_lift_probe.py"),
+            "--panda-assets",
+            assets,
+            "--device",
+            os.environ.get("CONTINUUM_TEST_DEVICE", "cpu"),
+            "--output",
+            str(report_path),
+        ],
+        check=True,
+        cwd=root,
+        timeout=1800,
+    )
+    report = json.loads(report_path.read_text())
+    assert report["success_rate"] == 1
+    assert report["manifest"]["task"]["hold_duration"] == 2.5
+    for result in report["episodes"]:
+        assert result["success"] and not result["numerical_error"]
+        assert result["maximum_hold"] >= 2.5 - 1e-10
+        assert result["maximum_lift"] >= 0.10
+    with np.load(report_path.with_suffix(".npz")) as replay:
+        holding = (replay["hold"] > 0) & replay["first_episode"]
+        assert holding.sum(axis=0).min() >= 100
+        # Aggregate magnitudes cannot hide opposing arm/table forces by cancellation.
+        loads = replay["object_contact_loads"][holding]
+        assert np.max(loads[:, [0, 2]]) < 1e-6
+        assert np.min(loads[:, 1]) > 0

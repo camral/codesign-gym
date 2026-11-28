@@ -146,7 +146,12 @@ class ContinuumManipulationVectorEnv(CoDesignVecEnv):
             )
             for i in np.flatnonzero(selected):
                 vi = self.backend.arm_v[i]
-                self.backend.commands[i, -7:] = 2 * (HOME - lo[vi]) / (hi[vi] - lo[vi]) - 1
+                home = (
+                    HOME
+                    if self.config.robot.home_joint_positions is None
+                    else np.asarray(self.config.robot.home_joint_positions)
+                )
+                self.backend.commands[i, -7:] = 2 * (home - lo[vi]) / (hi[vi] - lo[vi]) - 1
         self.backend.set_actions(self.backend.commands.copy())
         initialized = np.ones(self.num_envs, bool)
         initialization_contact = np.zeros(self.num_envs, bool)
@@ -271,7 +276,10 @@ class ContinuumManipulationVectorEnv(CoDesignVecEnv):
             "physical_failure": (t.failed & ~t.numerical_error).copy(),
             "numerical_error": t.numerical_error.copy(),
             "solver_status": self.backend.last_status.copy(),
+            "numerical_failure_reason": self.backend.failure_reason.copy(),
+            "peak_contact_count": self.backend.peak_contact_count.copy(),
             "maximum_hold": t.maximum_hold.copy(),
+            "maximum_lift": t.maximum_lift.copy(),
             "drops": t.drops.copy(),
             "completion_time": t.completion_time.copy(),
             "elapsed_time": t.time.copy(),

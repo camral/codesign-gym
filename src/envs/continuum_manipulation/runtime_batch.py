@@ -39,7 +39,9 @@ class ManipulationBatch:
             if config.robot.arm_enabled:
                 from .arm_catalog import panda_builder
 
-                arm, tool, self.asset_manifest["arm"] = panda_builder(config.robot.asset_directory)
+                arm, tool, self.asset_manifest["arm"] = panda_builder(
+                    config.robot.asset_directory, config.robot.home_joint_positions
+                )
             alignment = wp.transform(
                 (0, 0, 0), wp.quat_from_axis_angle(wp.vec3(0, 1, 0), -np.pi / 2)
             )
@@ -95,18 +97,35 @@ class ManipulationBatch:
                     ),
                     coupling_abscissae=[
                         0.0,
-                        sum(s.length for s in design.design.segments),
+                        float(np.sum(np.asarray(robot.segment_lengths, dtype=np.float64))),
                     ],
                     cfg=builder.ShapeConfig(mu=config.scene.friction),
                     has_shape_collision=True,
                 )
                 self.mappings.append(mapping)
                 if arm is not None:
+                    # The authored link-7 capsule extends to local z=0.120 m,
+                    # beyond the 0.107 m flange. Exclude only the short mount
+                    # overlap, accounting for capsule end caps and sampling.
+                    overlap = 0.120 - 0.107
+                    attachment_shapes = []
+                    distance, sample = 0.0, 0
+                    for segment in design.design.segments:
+                        count = max(
+                            2, int(np.ceil(segment.length / config.physics.collision_spacing))
+                        )
+                        for j in range(count):
+                            start = distance + j * segment.length / count
+                            if start < overlap + max(segment.radius_start, segment.radius_end):
+                                attachment_shapes.append(
+                                    int(mapping.collision_shape_indices.flat[sample])
+                                )
+                            sample += 1
+                        distance += segment.length
                     for shape, body in enumerate(builder.shape_body):
                         if body == end:
-                            builder.add_shape_collision_filter_pair(
-                                shape, int(mapping.collision_shape_indices.flat[0])
-                            )
+                            for attached in attachment_shapes:
+                                builder.add_shape_collision_filter_pair(shape, attached)
                     attachment = builder.add_joint_fixed(
                         end,
                         int(mapping.coupling_body_indices[0, 0]),
@@ -181,12 +200,34 @@ class ManipulationBatch:
             self.state, self.next_state = self.model.state(), self.model.state()
             self.control = self.model.control()
             self.control.gvs.u.zero_()
+            if arm is not None:
+                self.arm_targets = self.model.joint_target_q_start.numpy()[arm_joints].reshape(
+                    self.count, 7
+                )
+                participant = next(
+                    p for p in self.solver.participants if p.entry is self.solver._entries["arm"]
+                )
+                native = participant.solver.mj_model
+                selected = participant.implicit_actuators.numpy()
+                dofs = native.jnt_dofadr[native.actuator_trnid[selected, 0]]
+                if len(selected) != 7 or sorted(dofs.tolist()) != list(range(7)):
+                    raise ValueError("Panda requires one implicit position drive per joint")
+                self.arm_drive_dofs = dofs
+                self.arm_drive_gears = native.actuator_gear[selected, 0].copy()
+                start = (
+                    participant.constraint_start
+                    + participant.scalar_constraint_count
+                    + participant.equality_count
+                )
+                self.arm_drive_rows = slice(start, start + len(selected))
             self.q_offsets = self.gvs.dynamics.coordinate_offsets
             self.v_offsets = self.gvs.dynamics.velocity_offsets
             self.u_offsets = self.gvs.actuation.actuator_offsets
             samples = []
-            for d in decoded:
-                boundaries = np.r_[0, np.cumsum([s.length for s in d.design.segments])]
+            for d, robot in zip(decoded, self.robots):
+                lengths = np.asarray(robot.segment_lengths, dtype=float)
+                boundaries = np.r_[0, np.cumsum(lengths)]
+                boundaries[-1] = float(np.sum(lengths))
                 values = [
                     np.nextafter(boundaries[j], np.inf)
                     if j > 0 and f == 0
@@ -197,16 +238,24 @@ class ManipulationBatch:
             self.sensors = GVSKinematics(self.gvs.dynamics, samples)
             self.centerlines = GVSKinematics(
                 self.gvs.dynamics,
-                [np.linspace(0, sum(s.length for s in d.design.segments), 41) for d in decoded],
+                [
+                    np.linspace(0, float(np.sum(np.asarray(r.segment_lengths, dtype=float))), 41)
+                    for r in self.robots
+                ],
             )
             self.body_world = self.model.body_world.numpy()
             self.joint_world = self.model.joint_world.numpy()
             self.shape_body = self.model.shape_body.numpy()
+            self.backbone_bodies = {
+                int(body) for mapping in self.mappings for body in mapping.body_indices.flat
+            }
             self.last_arm_torques = np.zeros((self.count, 7))
             self.arm_saturation = np.zeros((self.count, 7), bool)
             self.commands = np.zeros((self.count, config.morphology.tendon_capacity + 7))
             self.initial = self.capture()
             self.last_status = np.zeros(self.count, dtype=int)
+            self.peak_contact_count = np.zeros(self.count, dtype=int)
+            self.failure_reason = np.full(self.count, "", dtype=object)
 
     def capture(self):
         return {
@@ -241,6 +290,9 @@ class ManipulationBatch:
                 getattr(self.state, key).assign(current[key])
         self.state.gvs.q.assign(current["q"])
         self.state.gvs.qd.assign(current["v"])
+        if source is not self:
+            for name in ("last_status", "peak_contact_count", "failure_reason"):
+                getattr(self, name)[mask] = getattr(source, name)[mask]
 
     def reset(self, mask, starts):
         import warp as wp
@@ -260,6 +312,8 @@ class ManipulationBatch:
             flags=0,
         )
         self.last_status[mask] = 0
+        self.peak_contact_count[mask] = 0
+        self.failure_reason[mask] = ""
 
     def set_actions(self, actions):
         rows = []
@@ -282,26 +336,16 @@ class ManipulationBatch:
                 (matrix.T @ internal) * self.commands[i, list(self.decoded[i].tendon_slots)]
             )
         if self.config.robot.arm_enabled:
-            from .arm_catalog import EFFORT, KD, KP
-
-            force = self.control.joint_f.numpy()
-            force[:] = 0
+            targets = self.control.joint_target_q.numpy().copy()
             lo, hi = (
                 self.model.joint_limit_lower.numpy(),
                 self.model.joint_limit_upper.numpy(),
             )
-            for i, (qi, vi) in enumerate(zip(self.arm_q, self.arm_v)):
-                targets = lo[vi] + (self.commands[i, -7:] + 1) * 0.5 * (hi[vi] - lo[vi])
-                tau = np.clip(
-                    KP * (targets - before["joint_q"][qi]) - KD * before["joint_qd"][vi],
-                    -EFFORT,
-                    EFFORT,
+            for i, vi in enumerate(self.arm_v):
+                targets[self.arm_targets[i]] = lo[vi] + (self.commands[i, -7:] + 1) * 0.5 * (
+                    hi[vi] - lo[vi]
                 )
-                force[vi] = tau
-                self.last_arm_torques[i] = tau
-                self.arm_saturation[i] = np.abs(tau) >= EFFORT - 1e-9
-                powers[i] = np.r_[powers[i], tau * before["joint_qd"][vi]]
-            self.control.joint_f.assign(force)
+            self.control.joint_target_q.assign(targets)
         with wp.ScopedDevice(self.device):
             self.state.clear_forces()
             self.solver.step(
@@ -311,6 +355,18 @@ class ManipulationBatch:
         status = self.solver.sap.status.numpy()[: self.count].copy()
         self.last_status = np.where(active, status, self.last_status)
         current = self.capture()
+        if self.config.robot.arm_enabled:
+            from .arm_catalog import EFFORT
+
+            # Read the actual bounded drive impulses from the shared solve.
+            # Re-evaluating an explicit PD law would report a different effort.
+            impulses = self.solver.sap.impulses.numpy()[: self.count, self.arm_drive_rows, 2]
+            self.last_arm_torques[:, self.arm_drive_dofs] = (
+                impulses * self.arm_drive_gears / self.config.physics.dt
+            )
+            self.arm_saturation[:] = np.abs(self.last_arm_torques) >= EFFORT - 1e-6
+            for i, vi in enumerate(self.arm_v):
+                powers[i] = np.r_[powers[i], self.last_arm_torques[i] * current["joint_qd"][vi]]
         finite = np.array(
             [
                 all(
@@ -323,6 +379,46 @@ class ManipulationBatch:
             ]
         )
         valid = finite & (status == 0)
+        counts = self.solver.contact_counts.numpy()[: self.count]
+        contacts = self.solver.contacts
+        generated = int(contacts.rigid_contact_count.numpy()[0])
+        global_overflow = generated > contacts.rigid_contact_shape0.shape[0]
+        # Missing source contacts cannot be assigned safely to a specific lane.
+        # A successful solve of a truncated contact buffer is still invalid.
+        valid &= not global_overflow
+        if np.any(active & ~valid & (counts >= self.config.physics.contact_capacity)):
+            # The coupler clamps its public per-world counts. Recount buffered
+            # dynamic contacts on failure to distinguish overflow from bad data.
+            dynamic = self.solver._dynamic.numpy()
+            worlds = self.solver._worlds.numpy()
+            a = contacts.rigid_contact_shape0.numpy()[:generated]
+            b = contacts.rigid_contact_shape1.numpy()[:generated]
+            raw = np.zeros(self.count, dtype=int)
+            for sa, sb in zip(a, b):
+                if min(sa, sb) < 0:
+                    continue
+                ba, bb = self.shape_body[sa], self.shape_body[sb]
+                wa = worlds[ba] if ba >= 0 and dynamic[ba] else -1
+                wb = worlds[bb] if bb >= 0 and dynamic[bb] else -1
+                if wa >= 0 and wb >= 0 and wa != wb:
+                    continue
+                world = max(wa, wb)
+                if world >= 0:
+                    raw[world] += 1
+            counts = np.maximum(counts, raw)
+        self.peak_contact_count[active] = np.maximum(
+            self.peak_contact_count[active], counts[active]
+        )
+        for i in np.flatnonzero(active & ~valid):
+            if global_overflow or counts[i] > self.config.physics.contact_capacity:
+                reason = "contact_capacity_exceeded"
+            elif not finite[i]:
+                reason = "nonfinite_state"
+            elif status[i] == 2:
+                reason = "solver_nonconvergence"
+            else:
+                reason = "invalid_solver_input"
+            self.failure_reason[i] = reason
         self.restore(before, ~active | ~valid)
         return powers, valid
 
@@ -334,6 +430,9 @@ class ManipulationBatch:
         )
         self.robot_contacts = np.zeros(self.count, bool)
         self.slip_speed = np.zeros(self.count)
+        # Diagnostic force on the object, grouped as table, backbone, and arm.
+        self.object_contact_forces = np.zeros((self.count, 3, 3))
+        self.object_contact_loads = np.zeros((self.count, 3))
         endpoint_cache = None
         result = self.solver.contact_results
         if result.batch is None:
@@ -352,6 +451,15 @@ class ManipulationBatch:
                 force = forces[i, row] if bb == obj else -forces[i, row]
                 load[i] += np.linalg.norm(force)
                 other = sa if bb == obj else sb
+                source = (
+                    0
+                    if other == self.table_shapes[i]
+                    else 1
+                    if self.shape_body[other] in self.backbone_bodies
+                    else 2
+                )
+                self.object_contact_forces[i, source] += force
+                self.object_contact_loads[i, source] += np.linalg.norm(force)
                 if np.linalg.norm(force) > 1e-6:
                     if other == self.table_shapes[i]:
                         table[i] |= force[2] > 1e-6

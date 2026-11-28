@@ -1,14 +1,16 @@
 # Continuum manipulation
 
-An experimental native Co-Design Gym family for a serial tendon robot manipulating
+A native Co-Design Gym family for a serial tendon robot manipulating
 an object on a table. Every environment batch uses **one heterogeneous GVS solver**
 and one shared Cosserat contact coupler. Designs may differ in geometry, material,
 rigid inserts, passive hinges, tendon counts/routes, and sensor layouts.
 
-The implementation exposes the complete Gym task interface. Numerical defaults
-remain experimental. A reliable unassisted 2.5-second grasp-and-hold controller and
-benchmark-wide accuracy/performance calibration are still acceptance work; the
-included policy baselines must not be treated as successful grasping controllers.
+The implementation exposes the complete Gym task interface and includes a
+Panda-mounted, five-module controller that lifts the bunny and holds it for
+2.5 seconds in a heterogeneous batch. This is a fixed-scene fixture; the learned
+policy baselines and the broader design/task space still need validation.
+Numerical defaults retain the `experimental-1` manifest version because
+benchmark-wide accuracy, performance, and generalization calibration remain open.
 See the [implementation plan](../../../docs/continuum-manipulator-plan.md).
 
 ## Installation
@@ -90,8 +92,18 @@ asset_directory="/path/to/panda-cache")`. Each world has the same seven rigid ar
 joints, while its GVS topology remains heterogeneous. The flange is 0.107 m along
 Panda link 7's local z-axis. Joint order is `panda_joint1` through `panda_joint7`.
 Home, torque limits, and PD gains are explicit in `arm_catalog.py`; there is no
-additional gravity compensation. Arm USD import, attachment, and CPU/CUDA
-stepping are covered by the optional asset-backed test.
+additional gravity compensation. `RobotSetupConfig.home_joint_positions` can
+declare a different seven-joint home pose, checked against the USD limits and
+recorded in the experiment manifest. Reset still rejects initial robot/object
+contact. Position drives use the contact coupler's implicit, torque-limited
+actuator constraints. Work accounting reads their applied impulses.
+
+The Panda's link1/link3 shoulder-housing pair is excluded following the
+[MoveIt Panda collision configuration](https://github.com/moveit/moveit_resources/blob/ros2/panda_moveit_config/config/panda.srdf).
+At the wrist, only rod proxies overlapping the authored terminal-link capsule
+are excluded. Other nonadjacent arm links and arm/rod contacts remain active.
+Arm USD import, attachment, partial resets, and drive settling are covered by
+the optional asset-backed tests.
 
 ## Embodiment and actions
 
@@ -127,7 +139,7 @@ reported numerical failure; they are never silently clipped.
 
 Contacts are discrete points with Hunt–Crossley normal response and separable
 friction. Defaults are 1 ms physics, 50 Hz control, 13 Gaussian points, 15 mm rod
-collision spacing, and 1024 contact rows per world. Near-overlapping rod proxies,
+collision spacing, and 2048 contact rows per world. Near-overlapping rod proxies,
 adjacent links, and mount interfaces are filtered; distant self-contact remains.
 The pinned Newton bunny is scaled to 12 cm and 50 g. Its collision mesh uses
 quadric decimation to a target of 1000 faces, preserving topology, boundaries,
@@ -172,7 +184,9 @@ for 2.5 continuous seconds. Conditions are checked at every physics step. A thro
 or interrupted hold does not succeed. Pick-and-place first requires that lift,
 then placement within 3 cm, release from robot contact, table support, and low
 linear/angular speed for one second. Orientation tolerance is optional.
-Numerical errors and capacity overflow truncate with a failure score. Falling
+Numerical errors and capacity overflow truncate with a failure score. `info`
+reports the solver status, failure reason, peak contact count, and maximum COM
+lift, including for unsuccessful episodes. Falling
 out of the table workspace is a physical termination.
 
 Metrics include success, full-horizon failure time, continuous hold, drops,
@@ -192,6 +206,31 @@ transport/hold, and release; revisiting a milestone earns nothing again.
 
 ## Evaluation, policy search, and refinement
 
+Reproduce the unassisted Panda lift using the prepared USD cache:
+
+```bash
+JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
+  python examples/continuum_manipulation/panda_lift_probe.py \
+  --panda-assets /path/to/panda-cache --device cuda:0 \
+  --output results/panda-lift.json
+```
+
+Two proximal soft modules form an S-bend below the wrist; three distal modules
+wrap around the bunny. The three worlds use different material stiffnesses in
+one heterogeneous GVS solve. The controller uses configuration observations,
+ideal tendon forces, and bounded arm targets. It does not prescribe the object
+or backbone pose or apply a retention force. The 10 cm lift threshold and
+2.5-second continuous supported hold are unchanged. The report records designs,
+configuration, asset/dependency hashes, seeds, and metrics. Its privileged replay
+also records centerlines and contact forces/aggregate loads grouped as table,
+backbone, and arm; these diagnostics never enter actor observations. The PNG
+shows each lane's first terminal frame, before subsequent autoresets.
+
+The fixture's timing and geometry are specific to the fixed bunny scene. The
+`--dt`, `--spacing`, and `--wrap-force` options support further checks; changing
+them is a new recorded experiment. This controller does not establish standalone
+lifting, pose-sensor control, varied-pose grasping, or pick-and-place success.
+
 ```bash
 python examples/continuum_manipulation/evaluate.py --random-designs --sensors \
   --output results/evaluation.json --image results/frame.png
@@ -204,7 +243,8 @@ python examples/continuum_manipulation/refine.py --points 7 13 19 \
   --dt .001 .0005 --spacing .015 .01 --output results/refinement.json
 ```
 
-All examples accept `--config` JSON matching `Config` fields and `--device`.
+The evaluation, training, and refinement examples accept `--config` JSON matching
+`Config` fields and `--device`; the grasp probes define their fixture explicitly.
 The evaluation script saves dependency/asset hashes, designs, seeds, raw metrics,
 a Wilson interval, timing, and an NPZ replay of commands and object trajectories.
 The feedforward/recurrent baseline uses a fixed random feature reservoir and
@@ -227,6 +267,10 @@ See the [validation record](../../../docs/continuum-manipulator-validation.md) f
 JAX_PLATFORMS=cpu pytest tests/continuum_manipulation -q
 CONTINUUM_TEST_DEVICE=cuda:0 JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
   CONTINUUM_PANDA_ASSETS=/path/to/panda-cache pytest tests/continuum_manipulation -q
+# Full physical acceptance, in a fresh process (takes several minutes):
+CONTINUUM_LIFT_ACCEPTANCE=1 CONTINUUM_TEST_DEVICE=cuda:0 JAX_PLATFORMS=cuda \
+  XLA_PYTHON_CLIENT_PREALLOCATE=false CONTINUUM_PANDA_ASSETS=/path/to/panda-cache \
+  pytest tests/continuum_manipulation/test_lift_acceptance.py -q
 ```
 
 The suite covers independent-world equivalence, changed-topology partial resets,

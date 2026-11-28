@@ -37,7 +37,9 @@ def serialize(value):
     raise TypeError(type(value).__name__)
 
 
-def evaluate(env, policy, *, designs=None, seeds=None, trajectory=False):
+def evaluate(env, policy, *, designs=None, seeds=None, trajectory=False, diagnostics=False):
+    if diagnostics and not trajectory:
+        raise ValueError("diagnostics require trajectory recording")
     started = time.perf_counter()
     before = env.physics_steps
     before_initialization = env.initialization_steps
@@ -60,8 +62,23 @@ def evaluate(env, policy, *, designs=None, seeds=None, trajectory=False):
                     "reward": reward.copy(),
                     "terminated": terminated.copy(),
                     "truncated": truncated.copy(),
+                    "first_episode": ~finished.copy(),
+                    "elapsed_time": info["elapsed_time"].copy(),
+                    "hold": obs["task"][:, 1].copy(),
+                    "maximum_lift": info["maximum_lift"].copy(),
+                    "solver_status": info["solver_status"].copy(),
+                    "peak_contact_count": info["peak_contact_count"].copy(),
                 }
             )
+            if diagnostics:
+                # Explicit privileged replay only; never added to actor inputs.
+                replay[-1].update(
+                    centerlines=np.stack(env.backend.render_geometry()),
+                    object_com=env.backend.measurements()[1].copy(),
+                    object_contact_forces=env.backend.object_contact_forces.copy(),
+                    object_contact_loads=env.backend.object_contact_loads.copy(),
+                    arm_q=obs["arm_q"].copy(),
+                )
         returns[~finished] += reward[~finished]
         done = terminated | truncated
         for i in np.flatnonzero(done & ~finished):
@@ -84,6 +101,7 @@ def evaluate(env, policy, *, designs=None, seeds=None, trajectory=False):
         "designs": env.designs,
         "episodes": results,
         "success_rate": p,
+        "privileged_replay_diagnostics": diagnostics,
         "success_interval_95": [max(0, center - half), min(1, center + half)],
         "wall_seconds": time.perf_counter() - started,
         "physics_batch_steps": env.physics_steps - before,

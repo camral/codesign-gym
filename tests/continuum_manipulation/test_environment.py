@@ -77,6 +77,7 @@ def test_hold_throw_interruption_release_and_numerical_failure():
     t.reset(np.array([True]), np.array([0.05]))
     advance(t, steps=4, robot=False)  # Throw cannot qualify.
     assert not t.lift_confirmed[0]
+    assert t.maximum_lift[0] == pytest.approx(0.15)
     advance(t, steps=2)
     advance(t, height=0.05)
     advance(t, steps=2)
@@ -90,6 +91,7 @@ def test_hold_throw_interruption_release_and_numerical_failure():
     advance(t, steps=2, table=True, robot=False)
     assert t.success[0]
     t.reset(np.array([True]), np.array([0.05]))
+    assert t.maximum_lift[0] == 0
     advance(t, valid=False)
     assert t.numerical_error[0] and t.done()[1][0] and not t.success[0]
 
@@ -235,15 +237,19 @@ def test_panda_attachment_and_homogeneous_rigid_participant():
     pytest.importorskip("newton_cosserat")
     import warp as wp
 
+    from envs.continuum_manipulation.arm_catalog import HOME
     from envs.continuum_manipulation.config import RobotSetupConfig
     from envs.continuum_manipulation.vector_env import ContinuumManipulationVectorEnv
 
-    c = small_config(robot=RobotSetupConfig(True, asset_directory))
+    home = HOME.copy()
+    home[0] = 0.1
+    c = small_config(robot=RobotSetupConfig(True, asset_directory, tuple(home)))
     env = ContinuumManipulationVectorEnv(
         c, num_envs=2, device=os.environ.get("CONTINUUM_TEST_DEVICE", "cpu")
     )
     env.reset(seed=1, embodiment=[base_embodiment(c), sample_valid_embodiment(c, 2)])
     b = env.backend
+    np.testing.assert_allclose(b.initial["joint_q"][b.arm_q[0]], home, atol=1e-6)
     assert len(b.arm_q[0]) == len(b.arm_q[1]) == 7
     action = b.commands.copy()
     action[:, :4] = [0.2, 0.1, 0.1, 0.1]
@@ -273,7 +279,63 @@ def test_panda_attachment_and_homogeneous_rigid_participant():
     env.close()
 
 
-def test_loaded_robot_contact_and_overflow_are_explicit():
+def test_five_module_endpoint_uses_compiled_model_arclength():
+    pytest.importorskip("newton_cosserat")
+    from envs.continuum_manipulation.runtime_batch import ManipulationBatch
+
+    c = replace(
+        small_config(),
+        morphology=MorphologyConfig(soft_modules=5, tendon_capacity=20),
+        observation=ObservationConfig(mode="pose_sensors"),
+    )
+    design = base_embodiment(c)
+    design["segment_length"][1::2] = [0.08, 0.08, 0.1, 0.1, 0.1]
+    design["sensor_segment"][0] = 9
+    design["sensor_fraction"][0] = 1
+    # Python and the source model sum these lengths differently at the last
+    # bit. Passing the Python sum previously rejected the endpoint as outside.
+    batch = ManipulationBatch(
+        [decode(design, c)], c, os.environ.get("CONTINUUM_TEST_DEVICE", "cpu")
+    )
+    curve = batch.render_geometry()[0]
+    np.testing.assert_allclose(curve[-1] - curve[0], [0, 0, 0.46], atol=1e-8)
+    np.testing.assert_allclose(batch.sensor_poses()[0][0, :3], curve[-1], atol=1e-10)
+
+
+def test_panda_drives_settle_without_spurious_mount_or_shoulder_loads():
+    asset_directory = os.environ.get("CONTINUUM_PANDA_ASSETS")
+    if not asset_directory:
+        pytest.skip("set CONTINUUM_PANDA_ASSETS to a prepared USD cache")
+    pytest.importorskip("newton_cosserat")
+    from envs.continuum_manipulation.arm_catalog import EFFORT
+    from envs.continuum_manipulation.config import RobotSetupConfig
+    from envs.continuum_manipulation.vector_env import ContinuumManipulationVectorEnv
+
+    # Horizontal tool pose above the table. The authored shoulder housings
+    # overlap here unless the Panda's link1/link3 exclusion is respected.
+    home = (0.4143483, 0.7235586, -0.7035399, -2.1727879, 1.5871783, 1.1047231, -2.7959652)
+    c = small_config(robot=RobotSetupConfig(True, asset_directory, home))
+    c = replace(
+        c,
+        scene=replace(c.scene, object_xy=(0.7, 0.4), settle_time=0),
+        task=replace(c.task, horizon=0.5),
+    )
+    env = ContinuumManipulationVectorEnv(c, device=os.environ.get("CONTINUUM_TEST_DEVICE", "cpu"))
+    env.reset(seed=1)
+    b = env.backend
+    action = b.commands.copy()
+    for _ in range(25):
+        obs, _, _, _, info = env.step(action)
+        assert not info["numerical_error"].any()
+        assert np.all(np.abs(b.last_arm_torques) <= EFFORT + 1e-4)
+    assert not info["arm_saturation_time"].any()
+    assert np.max(np.abs(obs["arm_q"][0] - home)) < 0.12
+    assert np.max(np.abs(obs["arm_qd"][0])) < 0.05
+    assert info["absorbed_work"][0] < 5
+    env.close()
+
+
+def test_loaded_robot_contact_and_overflow_are_explicit(monkeypatch):
     pytest.importorskip("newton_cosserat")
     from envs.continuum_manipulation.runtime_batch import ManipulationBatch
 
@@ -290,6 +352,22 @@ def test_loaded_robot_contact_and_overflow_are_explicit():
     _, valid = b.step(np.array([True]))
     _, _, load = b.contacts()
     assert valid[0] and b.robot_contacts[0] and load[0] > 0 and np.isfinite(b.slip_speed).all()
+    np.testing.assert_allclose(b.object_contact_loads.sum(axis=1), load)
+    assert b.object_contact_loads[0, 1] > 0
+    original_step = b.solver.step
+
+    def overflow_after_successful_solve(*args, **kwargs):
+        original_step(*args, **kwargs)
+        contacts = b.solver.contacts
+        contacts.rigid_contact_count.assign([contacts.rigid_contact_shape0.shape[0] + 1])
+
+    before = b.capture()
+    with monkeypatch.context() as patch:
+        patch.setattr(b.solver, "step", overflow_after_successful_solve)
+        _, valid = b.step(np.array([True]))
+    assert b.last_status[0] == 0 and not valid[0]
+    assert b.failure_reason[0] == "contact_capacity_exceeded"
+    np.testing.assert_array_equal(b.capture()["q"], before["q"])
     from envs.continuum_manipulation.vector_env import ContinuumManipulationVectorEnv
 
     c = replace(
@@ -301,6 +379,7 @@ def test_loaded_robot_contact_and_overflow_are_explicit():
     env.reset(seed=1)
     _, _, _, truncated, info = env.step(np.zeros((1, 11)))
     assert truncated[0] and info["numerical_error"][0] and info["evaluation_score"][0] == -1
+    assert info["numerical_failure_reason"][0] == "contact_capacity_exceeded"
 
 
 def test_public_presets_and_single_adapter():
