@@ -161,6 +161,36 @@ control, and pick-and-place controllers remain to be demonstrated.
 stiffness variants. `--approach-joints`, `--lift-joints`, `--lift-duration`,
 `--wrap-force`, and `--hold-force` expose the controller's calibration parameters.
 
+The thicker designs also support a calibrated vertical lift:
+
+```bash
+JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
+  python examples/continuum_manipulation/franka_lift.py \
+  --franka-assets /path/to/franka-cache --device cuda:0 \
+  --lift-path vertical --design-indices 1 2 --hold-duration 5 \
+  --output results/vertical-lift.json
+```
+
+Design indices are zero-based. This path uses 21 calibrated Franka joint targets
+and takes four seconds to lift. Forward kinematics between the targets bounds
+horizontal flange motion to 0.12 mm and orientation drift to 0.013 degrees;
+interpolating only the endpoint joint angles produces 45 mm and 4.23 degrees.
+The measured arm follows these targets through its bounded drives. The default
+task still requires a 2.5-second hold; `--hold-duration 5` requests a stronger
+validation run that extends beyond the end of arm motion.
+
+In a fresh run of this command, the two designs lifted the bunny 25.6 and
+25.7 cm and each completed the five-second hold without numerical errors.
+Recorded table and rigid-arm support loads were zero throughout the holds.
+The object can swing while supported; this criterion does not require a fixed
+object pose.
+
+Use `--position-jitter 0.002 --yaw-jitter 2` to sample independent initial x/y
+offsets within ±2 mm and yaw within ±2 degrees. `--seed` sets the first lane's
+seed, and subsequent lanes use consecutive seeds. Repeating design indices
+tests multiple draws of the same morphology in the heterogeneous batch. The
+report records the selected designs, seeds, path, and task settings.
+
 ## Numerical resolution
 
 `PhysicsConfig.gauss_points` controls integration within each segment; it does

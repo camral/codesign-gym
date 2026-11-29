@@ -1,0 +1,62 @@
+"""Check the calibrated lift path and its public controller interface."""
+
+import importlib.util
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+
+@pytest.fixture(scope="module")
+def example():
+    path = Path(__file__).resolve().parents[2] / "examples/continuum_manipulation/franka_lift.py"
+    spec = importlib.util.spec_from_file_location("franka_lift_example", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_selected_designs_keep_their_force_calibration(example):
+    args = example.parse_args(
+        ["--franka-assets", "unused", "--design-indices", "2", "0", "2", "--lift-path", "vertical"]
+    )
+    assert args.hold_force == [30.0, 26.0, 30.0]
+    assert args.lift_duration == 4.0
+    assert args.gauss_points == 17
+    with pytest.raises(SystemExit):
+        example.parse_args(
+            ["--franka-assets", "unused", "--payload", "lightweight", "--lift-path", "vertical"]
+        )
+
+
+def test_vertical_waypoints_preserve_flange_pose_between_samples(example):
+    assets = os.environ.get("CONTINUUM_FRANKA_ASSETS")
+    if not assets:
+        pytest.skip("set CONTINUUM_FRANKA_ASSETS to a prepared USD cache")
+    import newton
+    from scipy.spatial.transform import Rotation
+
+    from envs.continuum_manipulation.arm_catalog import franka_builder
+
+    builder, tool, _ = franka_builder(assets)
+    model = builder.finalize(device="cpu")
+    state = model.state()
+    waypoints = example.VERTICAL_LIFT
+    fractions = np.linspace(0, 1, len(waypoints))
+    poses = []
+    for fraction in np.linspace(0, 1, 201):
+        joints = np.array([np.interp(fraction, fractions, waypoints[:, j]) for j in range(7)])
+        assert np.all(joints >= model.joint_limit_lower.numpy())
+        assert np.all(joints <= model.joint_limit_upper.numpy())
+        state.joint_q.assign(joints)
+        newton.eval_fk(model, state.joint_q, state.joint_qd, state)
+        body = state.body_q.numpy()[tool]
+        rotation = Rotation.from_quat(body[3:])
+        poses.append(np.r_[body[:3] + rotation.apply([0, 0, 0.107]), body[3:]])
+    poses = np.array(poses)
+    assert np.max(np.linalg.norm(poses[:, :2] - [0.48, -0.13], axis=1)) < 0.0002
+    assert np.all(np.diff(poses[:, 2]) > 0)
+    np.testing.assert_allclose(poses[[0, -1], 2], [0.16, 0.55], atol=2e-6)
+    relative = Rotation.from_quat(poses[0, 3:]).inv() * Rotation.from_quat(poses[:, 3:])
+    assert np.rad2deg(relative.magnitude()).max() < 0.02

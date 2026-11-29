@@ -70,6 +70,204 @@ HOLLOW_LIFT = [
 ]
 
 
+# CPU Newton IK calibration for the pinned Franka USD: 21 equally spaced
+# flange heights from 0.16 to 0.55 m at x=0.48, y=-0.13, fixed orientation.
+# Interpolate these joint targets; the arm still moves under its bounded PD drive.
+VERTICAL_LIFT = np.array(
+    [
+        [
+            0.20739075541496277,
+            0.8242798447608948,
+            -0.7732657194137573,
+            -2.0083885192871094,
+            1.4333988428115845,
+            0.9366129636764526,
+            -2.8173751831054688,
+        ],
+        [
+            0.22037798166275024,
+            0.7760487198829651,
+            -0.7910507321357727,
+            -2.0279223918914795,
+            1.420806646347046,
+            0.9375004768371582,
+            -2.7905704975128174,
+        ],
+        [
+            0.23358258605003357,
+            0.7277858853340149,
+            -0.8088991045951843,
+            -2.045180082321167,
+            1.408955693244934,
+            0.9392859935760498,
+            -2.7615585327148438,
+        ],
+        [
+            0.24705955386161804,
+            0.6795170903205872,
+            -0.8267373442649841,
+            -2.060176372528076,
+            1.3978906869888306,
+            0.9419939517974854,
+            -2.730400562286377,
+        ],
+        [
+            0.2608463168144226,
+            0.6312936544418335,
+            -0.8444787263870239,
+            -2.072904109954834,
+            1.38765287399292,
+            0.9456299543380737,
+            -2.6971595287323,
+        ],
+        [
+            0.2749842703342438,
+            0.5831736326217651,
+            -0.8620361089706421,
+            -2.0833654403686523,
+            1.3782689571380615,
+            0.9502094388008118,
+            -2.6619269847869873,
+        ],
+        [
+            0.2895061671733856,
+            0.5352284908294678,
+            -0.879317045211792,
+            -2.091557025909424,
+            1.3697530031204224,
+            0.9557424783706665,
+            -2.624807834625244,
+        ],
+        [
+            0.30443450808525085,
+            0.4875452220439911,
+            -0.896220326423645,
+            -2.097475528717041,
+            1.3621095418930054,
+            0.9622336626052856,
+            -2.585926055908203,
+        ],
+        [
+            0.3197796642780304,
+            0.44022437930107117,
+            -0.9126408100128174,
+            -2.1011133193969727,
+            1.3553293943405151,
+            0.9696772694587708,
+            -2.545417547225952,
+        ],
+        [
+            0.33553892374038696,
+            0.3933854103088379,
+            -0.9284676909446716,
+            -2.102463722229004,
+            1.349396824836731,
+            0.9780564904212952,
+            -2.503434181213379,
+        ],
+        [
+            0.3516952097415924,
+            0.34716537594795227,
+            -0.9435901045799255,
+            -2.101517677307129,
+            1.3442881107330322,
+            0.9873355627059937,
+            -2.460139513015747,
+        ],
+        [
+            0.36821892857551575,
+            0.30172404646873474,
+            -0.957902729511261,
+            -2.098266839981079,
+            1.3399778604507446,
+            0.9974560141563416,
+            -2.4157092571258545,
+        ],
+        [
+            0.3850705921649933,
+            0.2572464942932129,
+            -0.9713136553764343,
+            -2.0927016735076904,
+            1.336443543434143,
+            1.0083292722702026,
+            -2.3703246116638184,
+        ],
+        [
+            0.4022116959095001,
+            0.2139400690793991,
+            -0.9837588667869568,
+            -2.084815740585327,
+            1.3336706161499023,
+            1.019842267036438,
+            -2.3241705894470215,
+        ],
+        [
+            0.4195966124534607,
+            0.1720668375492096,
+            -0.9952121376991272,
+            -2.0745842456817627,
+            1.3316681385040283,
+            1.0318148136138916,
+            -2.277440071105957,
+        ],
+        [
+            0.4372185468673706,
+            0.1318901926279068,
+            -1.0057154893875122,
+            -2.061997890472412,
+            1.3304556608200073,
+            1.0440601110458374,
+            -2.2303178310394287,
+        ],
+        [
+            0.4551062285900116,
+            0.09370120614767075,
+            -1.015390396118164,
+            -2.0470378398895264,
+            1.3300771713256836,
+            1.056353211402893,
+            -2.1829798221588135,
+        ],
+        [
+            0.47335073351860046,
+            0.05778809264302254,
+            -1.0244555473327637,
+            -2.0296854972839355,
+            1.330590009689331,
+            1.0684603452682495,
+            -2.1355879306793213,
+        ],
+        [
+            0.4921181797981262,
+            0.024420669302344322,
+            -1.0332313776016235,
+            -2.0099196434020996,
+            1.332062005996704,
+            1.0801544189453125,
+            -2.088280439376831,
+        ],
+        [
+            0.5116569995880127,
+            -0.006173280533403158,
+            -1.0421366691589355,
+            -1.9877173900604248,
+            1.3345566987991333,
+            1.0912370681762695,
+            -2.041166305541992,
+        ],
+        [
+            0.5322937369346619,
+            -0.03381550684571266,
+            -1.051675796508789,
+            -1.9630497694015503,
+            1.3381309509277344,
+            1.101540446281433,
+            -1.9943231344223022,
+        ],
+    ]
+)
+
+
 def smooth(value):
     x = np.clip(value, 0, 1)
     return x**3 * (10 + x * (-15 + 6 * x))
@@ -108,11 +306,13 @@ class FrankaLift:
         approach=None,
         lift=LIFT,
         lift_duration=2.0,
+        lift_waypoints=None,
     ):
         self.env, self.wrap_force, self.hold_force = env, wrap_force, hold_force
         self.home, self.lift = np.asarray(home), np.asarray(lift)
         self.approach = self.home if approach is None else np.asarray(approach)
         self.lift_duration = lift_duration
+        self.lift_waypoints = lift_waypoints
 
     def reset(self, mask=None):
         if mask is None:
@@ -149,6 +349,20 @@ class FrankaLift:
             + smooth((t[:, None] - 0.5) / 1.5) * (self.approach - self.home)
             + smooth((t[:, None] - 5.0) / self.lift_duration) * (self.lift - self.approach)
         )
+        if self.lift_waypoints is not None:
+            lifting = t >= 5.0
+            fraction = smooth((t[lifting] - 5.0) / self.lift_duration)
+            target[lifting] = np.stack(
+                [
+                    np.interp(
+                        fraction,
+                        np.linspace(0, 1, len(self.lift_waypoints)),
+                        self.lift_waypoints[:, joint],
+                    )
+                    for joint in range(7)
+                ],
+                axis=-1,
+            )
         self.integral = np.clip(self.integral + dt * 2 * (target - obs["arm_q"]), -0.2, 0.2)
         action = np.zeros((self.env.num_envs, self.env.single_action_space.shape[0]))
         action[:, -7:] = np.clip(
@@ -205,6 +419,22 @@ def parse_args(argv=None):
         default=None,
         help="Override reference hold tension before stiffness/radius scaling",
     )
+    parser.add_argument("--lift-path", choices=("joint", "vertical"), default="joint")
+    parser.add_argument(
+        "--design-indices", type=int, nargs="+", choices=(0, 1, 2), default=[0, 1, 2]
+    )
+    parser.add_argument(
+        "--position-jitter", type=float, default=0.0, help="Initial x/y half-width in metres"
+    )
+    parser.add_argument(
+        "--yaw-jitter", type=float, default=0.0, help="Initial yaw half-width in degrees"
+    )
+    parser.add_argument(
+        "--hold-duration",
+        type=float,
+        default=2.5,
+        help="Required continuous supported hold in seconds",
+    )
     parser.add_argument("--seed", type=int, default=6000)
     parser.add_argument("--payload", choices=("hollow-tpu", "lightweight"), default="hollow-tpu")
     parser.add_argument("--home-joints", type=float, nargs=7)
@@ -221,6 +451,12 @@ def parse_args(argv=None):
     )
     args = parser.parse_args(argv)
     hollow = args.payload == "hollow-tpu"
+    if args.lift_path == "vertical" and (
+        not hollow or args.approach_joints is not None or args.lift_joints is not None
+    ):
+        parser.error("the calibrated vertical path requires the hollow TPU approach/lift poses")
+    if args.position_jitter < 0 or args.yaw_jitter < 0 or args.hold_duration <= 0:
+        parser.error("jitter must be nonnegative and hold duration positive")
     if args.home_joints is None:
         args.home_joints = HOLLOW_HOME if hollow else HOME.tolist()
     if args.lift_joints is None:
@@ -228,11 +464,13 @@ def parse_args(argv=None):
     if args.approach_joints is None:
         args.approach_joints = HOLLOW_APPROACH if hollow else args.home_joints
     if args.lift_duration is None:
-        args.lift_duration = 3.0 if hollow else 2.0
+        args.lift_duration = 4.0 if args.lift_path == "vertical" else (3.0 if hollow else 2.0)
     if args.lift_duration <= 0:
         parser.error("--lift-duration must be positive")
     if args.hold_force is None:
-        args.hold_force = [26.0, 30.0, 30.0] if hollow else 30.0
+        args.hold_force = [
+            ([26.0, 30.0, 30.0] if hollow else [30.0] * 3)[i] for i in args.design_indices
+        ]
     if args.object_height is None:
         args.object_height = 0.19 if hollow else 0.12
     if args.shell_thickness is None and hollow:
@@ -248,8 +486,18 @@ def main():
     )
     c = replace(
         c,
+        task=replace(
+            c.task,
+            hold_duration=args.hold_duration,
+            varied_start=bool(args.position_jitter or args.yaw_jitter),
+        ),
         scene=replace(
             c.scene,
+            start_half_width=(
+                args.position_jitter,
+                args.position_jitter,
+                np.deg2rad(args.yaw_jitter),
+            ),
             object_pose=(0.54, 0.0, 0.0),
             object_height=args.object_height,
             object_mass=None if args.shell_thickness is not None else c.scene.object_mass,
@@ -261,7 +509,7 @@ def main():
             c.physics, dt=args.dt, gauss_points=args.gauss_points, collision_spacing=args.spacing
         ),
     )
-    env = ContinuumManipulationVectorEnv(c, num_envs=3, device=args.device)
+    env = ContinuumManipulationVectorEnv(c, num_envs=len(args.design_indices), device=args.device)
     report, replay = evaluate(
         env,
         FrankaLift(
@@ -272,9 +520,10 @@ def main():
             approach=args.approach_joints,
             lift=args.lift_joints,
             lift_duration=args.lift_duration,
+            lift_waypoints=VERTICAL_LIFT if args.lift_path == "vertical" else None,
         ),
-        designs=designs(c, payload=args.payload),
-        seeds=list(range(args.seed, args.seed + 3)),
+        designs=[designs(c, payload=args.payload)[i] for i in args.design_indices],
+        seeds=list(range(args.seed, args.seed + len(args.design_indices))),
         trajectory=True,
         diagnostics=True,
         require_valid_initialization=True,
@@ -289,7 +538,12 @@ def main():
         "approach": args.approach_joints,
         "lift": args.lift_joints,
         "lift_duration": args.lift_duration,
-        "stiffness_scales": HOLLOW_SCALES if args.payload == "hollow-tpu" else SCALES,
+        "lift_path": args.lift_path,
+        "lift_waypoints": VERTICAL_LIFT if args.lift_path == "vertical" else None,
+        "design_indices": args.design_indices,
+        "stiffness_scales": (HOLLOW_SCALES if args.payload == "hollow-tpu" else SCALES)[
+            args.design_indices
+        ],
     }
     bodies = env.backend.object_bodies
     report["object_dynamics"] = {
