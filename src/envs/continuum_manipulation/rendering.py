@@ -8,7 +8,14 @@ from newton.viewer import ViewerRTX
 class Renderer:
     """Own a native viewer; recreate it when a reset changes the model."""
 
-    def __init__(self, backend, *, human=False, width=960, height=540):
+    def __init__(self, backend, *, human=False, width=960, height=540, samples_per_pixel=128):
+        if (
+            isinstance(samples_per_pixel, bool)
+            or not isinstance(samples_per_pixel, int)
+            or samples_per_pixel < 1
+        ):
+            raise ValueError("samples_per_pixel must be a positive integer")
+        samples_per_iteration = min(samples_per_pixel, 32)
         self.model = backend.model
         try:
             self.viewer = ViewerRTX(
@@ -19,9 +26,20 @@ class Renderer:
                 environment="studio",
                 render_settings={
                     "omni:rtx:rendermode": ("token", "PathTracing"),
-                    "omni:rtx:pt:samplesPerPixel": ("uint", 32),
-                    "omni:rtx:pt:samplesPerIteration": ("int", 32),
-                    "omni:rtx:pt:denoising:enabled": ("bool", False),
+                    # ViewerRTX disables convergence by default. The maximum
+                    # alone does not ensure a captured moving frame reaches it.
+                    "omni:rtx:quality": ("int", 100),
+                    # OVRTX's capture recipe budgets two additional iterations
+                    # so moving frames also reach the sample-count stop criterion.
+                    "omni:rtx:quality:minSpp": (
+                        "int",
+                        samples_per_pixel + 2 * samples_per_iteration,
+                    ),
+                    "omni:rtx:pt:samplesPerPixel": ("uint", samples_per_pixel),
+                    "omni:rtx:pt:samplesPerIteration": ("int", samples_per_iteration),
+                    "omni:rtx:pt:denoising:enabled": ("bool", True),
+                    # Frames and lanes can be requested out of temporal order.
+                    "omni:rtx:pt:denoising:optix:temporal": ("bool", False),
                     "omni:rtx:post:aa:op": ("int", 0),
                     "omni:rtx:dlss:frameGeneration": ("bool", False),
                 },

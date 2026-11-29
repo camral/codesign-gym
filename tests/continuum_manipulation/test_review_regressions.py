@@ -172,6 +172,7 @@ def test_native_renderer_reuses_viewer_and_rebuilds_on_model_change(monkeypatch)
 
     class Viewer:
         def __init__(self, **kwargs):
+            self.settings = kwargs["render_settings"]
             self.closed = False
             self.frames = []
             self.models = []
@@ -211,6 +212,13 @@ def test_native_renderer_reuses_viewer_and_rebuilds_on_model_change(monkeypatch)
         backend=backend, render_mode="rgb_array", tasks=SimpleNamespace(time=np.array([1.2, 1.3]))
     )
     assert rendering.render(env).shape == (2, 3, 3)
+    settings = viewers[0].settings
+    assert settings["omni:rtx:quality"] == ("int", 100)
+    assert settings["omni:rtx:quality:minSpp"] == ("int", 192)
+    assert settings["omni:rtx:pt:samplesPerPixel"] == ("uint", 128)
+    assert settings["omni:rtx:pt:samplesPerIteration"] == ("int", 32)
+    assert settings["omni:rtx:pt:denoising:enabled"] == ("bool", True)
+    assert settings["omni:rtx:pt:denoising:optix:temporal"] == ("bool", False)
     rendering.render(env)
     assert len(viewers) == 1 and viewers[0].frames == [backend.state, backend.state]
     backend.model = SimpleNamespace(world_count=2)

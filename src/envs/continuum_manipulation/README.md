@@ -248,6 +248,13 @@ terminal state. Privileged replay records contain native body poses for renderin
 these are separate from policy observations. Renderer setup errors are reported
 explicitly. Rendering does not advance physics.
 
+Each captured frame accumulates 128 path-tracing samples per pixel and uses
+native OptiX denoising. The renderer sets both the sample limit and minimum
+accumulation, overriding ViewerRTX's interactive convergence setting. Temporal
+denoising is disabled so replay seeks and lane changes do not mix image history.
+Direct `Renderer` callers can adjust `samples_per_pixel` to trade capture time
+for quality. See the [OVRTX path-tracing settings](https://nvidia-omniverse.github.io/ovrtx/0.7.0/sensors/cameras/render_modes/path_tracing.html).
+
 The examples directory contains three user workflows:
 
 - `franka_lift.py`: run the scripted grasp controller and optionally render its result.
