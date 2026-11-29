@@ -87,6 +87,7 @@ class PhysicsConfig:
     dt: float = 0.001
     control_dt: float = 0.02
     gauss_points: int = 17
+    deterministic_contacts: bool = True
     collision_spacing: float = 0.015
     contact_stiffness: float = 100000.0
     contact_dissipation: float = 5.0  # s/m, Hunt–Crossley convention
@@ -111,7 +112,7 @@ class Config:
     scene: SceneConfig = field(default_factory=SceneConfig)
     physics: PhysicsConfig = field(default_factory=PhysicsConfig)
     objective: ObjectiveConfig = field(default_factory=ObjectiveConfig)
-    version: str = "development-2"
+    version: str = "development-3"
 
     def __post_init__(self):
         m, p, o, t, s = (
@@ -163,6 +164,8 @@ class Config:
             )
         ):
             raise ValueError("invalid integer configuration")
+        if not isinstance(p.deterministic_contacts, bool):
+            raise ValueError("deterministic_contacts must be a bool")
         if (
             min(
                 p.dt,

@@ -61,7 +61,7 @@ continuum-manipulation = [
     "usd-core>=25.11",
     "newton-usd-schemas>=0.8",
     "pymeshlab==2025.7.post1",
-    "newton-cosserat @ git+ssh://git@github.com/phi-lab-research/newton-cosserat.git@ef57498803e886e9367606587f22df38842eb111",
+    "newton-cosserat @ git+ssh://git@github.com/phi-lab-research/newton-cosserat.git@05c14dcef93953b1ddde9f97284d0dfb7ecae4da",
     "soromox==0.6.0",
 ]
 continuum-manipulation-rtx = [

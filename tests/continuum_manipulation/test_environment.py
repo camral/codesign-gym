@@ -141,9 +141,17 @@ def test_contact_batch_reset_topology_and_autoreset(mode, monkeypatch):
     ref.reset(seed=[5])
     assert not rejected.any() and env.observation_space.contains(obs)
     assert env.backend.gvs.instance_count == 2
+    assert env.backend.solver._pipeline.deterministic
     actions = np.zeros((2, 11))
     actions[:, :4] = [0.2, 0.1, 0.1, 0.1]
     env.step(actions)
+    # Identical worlds must remain aligned through the first table contact.
+    np.testing.assert_allclose(
+        env._last_observation["object_pose"][0],
+        env._last_observation["object_pose"][1],
+        atol=1e-10,
+        rtol=0,
+    )
     ref.step(actions[1:])
     before = deepcopy(env._last_observation)
     changed = sample_valid_embodiment(c, 2)

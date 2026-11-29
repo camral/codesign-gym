@@ -191,6 +191,7 @@ class ManipulationBatch:
                 tuple(entries),
                 config=SolverCoupledSAP.Config(
                     contact_mode="point",
+                    deterministic_contacts=config.physics.deterministic_contacts,
                     normal_contact_model="hunt_crossley",
                     contact_impulse_approximation="separable",
                     point_contact_parameters=PointContactParameters(

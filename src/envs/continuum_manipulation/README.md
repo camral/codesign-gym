@@ -112,7 +112,8 @@ arm effort, numerical failures, and descriptive design quantities.
 The evaluation score rewards success with time and mechanical-work penalties;
 failures receive `failure_score`. Training adds progress rewards. See `ObjectiveConfig`
 for weights. Contact uses discrete points, Hunt–Crossley normal response, and
-separable friction.
+separable friction. Deterministic point-contact ordering is enabled by default
+and recorded in the physics manifest.
 
 ## Run the lift controller
 
