@@ -153,6 +153,9 @@ def parse_args(argv=None):
     parser.add_argument("--franka-assets", required=True)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--dt", type=float, default=0.001)
+    parser.add_argument(
+        "--gauss-points", type=int, default=17, help="Quadrature points per segment (at least 5)"
+    )
     parser.add_argument("--spacing", type=float, default=0.015)
     parser.add_argument("--wrap-force", type=float, default=22.0)
     parser.add_argument("--hold-force", type=float, default=30.0)
@@ -198,7 +201,9 @@ def main():
             object_density=args.material_density,
             object_shell_spacing=args.shell_spacing,
         ),
-        physics=replace(c.physics, dt=args.dt, collision_spacing=args.spacing),
+        physics=replace(
+            c.physics, dt=args.dt, gauss_points=args.gauss_points, collision_spacing=args.spacing
+        ),
     )
     env = ContinuumManipulationVectorEnv(c, num_envs=3, device=args.device)
     report, replay = evaluate(

@@ -34,7 +34,7 @@ def compile_robot(design, gauss_points, material, floating_base, base_pose, devi
 def make_robot(
     design: Design,
     *,
-    gauss_points: int = 13,
+    gauss_points: int = 17,
     material=None,
     floating_base=False,
     base_pose=None,
@@ -46,8 +46,8 @@ def make_robot(
     0.02 N m/rad and 0.002 N m s/rad. Hinges rotate under passive elastic and damping torques.
     """
     design.validate()
-    if isinstance(gauss_points, bool) or not isinstance(gauss_points, int) or gauss_points < 3:
-        raise ValueError("gauss_points must be an integer >= 3")
+    if isinstance(gauss_points, bool) or not isinstance(gauss_points, int) or gauss_points < 5:
+        raise ValueError("gauss_points must be an integer >= 5")
 
     # SoRoMoX's Warp dynamics use float64 model coefficients.
     jax.config.update("jax_enable_x64", True)

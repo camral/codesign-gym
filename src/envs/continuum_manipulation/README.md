@@ -114,7 +114,7 @@ failures receive `failure_score`. Training adds progress rewards. See `Objective
 for weights. Contact uses discrete points, Hunt–Crossley normal response, and
 separable friction.
 
-## Reproduce the demonstrated lift
+## Run the lift controller
 
 ```bash
 JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
@@ -130,10 +130,31 @@ In the measured run, stiffness ×0.9 lifted it 14.38 cm and held it for 2.5 seco
 ×1.0 did not lift far enough, and ×0.8 reached 11.58 cm but its hold was interrupted.
 The contact friction coefficient is 0.8 and remains a material-calibration choice.
 
+That initial result used 13 Gaussian points per segment. A subsequent repeat at
+13 points and refinement runs at 25 and 49 points all failed the complete hold.
+Those runs used the same physical settings and controller, with JAX's platform
+allocator enabled to fit shared GPU memory. The cause of the discrepancy has
+not been isolated. Treat this as a controller example whose repeatability and
+grasp margins still need validation.
+
 Use `--payload lightweight` to reproduce the earlier 12 cm, 50 g fixture, where
 all three stiffnesses completed the hold. Results cover a fixed arm-mounted
 scene; standalone lifting, varied scenes, sensor control, and pick-and-place
 controllers remain to be demonstrated.
+
+## Numerical resolution
+
+`PhysicsConfig.gauss_points` controls integration within each segment; it does
+not change the strain basis or number of coordinates. The pinned simulator
+requires at least five points. The default is 17. A sweep across varied
+geometries, materials, joints, tendon layouts, and prescribed states supports
+this setting for new co-design searches. Check
+selected designs and controllers at 25–33 points before relying on task outcomes.
+Use `--gauss-points` in the lift example to make these comparisons.
+
+Keep the count fixed across candidates in a benchmark run and record it in the
+manifest. Quadrature refinement does not replace timestep, collision-resolution,
+controller-repeatability, or material/contact calibration checks.
 
 ## Rendering and further experiments
 

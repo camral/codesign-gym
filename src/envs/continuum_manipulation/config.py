@@ -86,7 +86,7 @@ class SceneConfig:
 class PhysicsConfig:
     dt: float = 0.001
     control_dt: float = 0.02
-    gauss_points: int = 13
+    gauss_points: int = 17
     collision_spacing: float = 0.015
     contact_stiffness: float = 100000.0
     contact_dissipation: float = 5.0  # s/m, Hunt–Crossley convention
@@ -156,7 +156,7 @@ class Config:
                 (m.soft_modules, 1),
                 (m.tendon_capacity, 1),
                 (m.sensor_capacity, 0),
-                (p.gauss_points, 3),
+                (p.gauss_points, 5),
                 (p.contact_capacity, 1),
                 (o.history, 1),
                 (o.latency_steps, 0),

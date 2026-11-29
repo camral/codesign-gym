@@ -26,7 +26,7 @@ class ContinuumSoftRobotBatch:
         *,
         device: str = "cpu",
         dt: float = 0.001,
-        gauss_points: int = 13,
+        gauss_points: int = 17,
     ):
         if not designs:
             raise ValueError("at least one design is required")

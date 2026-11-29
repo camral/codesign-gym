@@ -11,6 +11,7 @@ from envs.continuum_manipulation.config import (
     Config,
     MorphologyConfig,
     ObservationConfig,
+    PhysicsConfig,
     SceneConfig,
     TaskConfig,
 )
@@ -31,6 +32,12 @@ def small_config(**kwargs):
         task=TaskConfig(horizon=0.04),
         **kwargs,
     )
+
+
+@pytest.mark.parametrize("points", [3, 4])
+def test_quadrature_requires_upstream_minimum(points):
+    with pytest.raises(ValueError, match="integer configuration"):
+        Config(physics=PhysicsConfig(gauss_points=points))
 
 
 def test_schema_and_unbounded_force_interface():
