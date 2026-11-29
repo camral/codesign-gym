@@ -24,8 +24,6 @@ def test_heterogeneous_franka_lift_and_continuous_hold(tmp_path):
         [
             sys.executable,
             str(root / "examples/continuum_manipulation/franka_lift.py"),
-            "--payload",
-            "lightweight",
             "--franka-assets",
             assets,
             "--device",
@@ -39,6 +37,12 @@ def test_heterogeneous_franka_lift_and_continuous_hold(tmp_path):
     )
     report = json.loads(report_path.read_text())
     assert report["success_rate"] == 1
+    assert report["manifest"]["physics"]["gauss_points"] == 17
+    assert report["manifest"]["physics"]["deterministic_contacts"]
+    assert report["manifest"]["scene"]["object_height"] == 0.19
+    assert report["manifest"]["scene"]["object_shell_thickness"] == 0.002
+    np.testing.assert_allclose(report["object_dynamics"]["mass_kg"], 0.20513265, atol=1e-6)
+    assert len({d["segment_radius_start"][5] for d in report["designs"]}) == 3
     assert report["manifest"]["task"]["hold_duration"] == 2.5
     assert report["manifest"]["task"]["lift_height"] == 0.10
     assert report["manifest"]["task"]["horizon"] == 15

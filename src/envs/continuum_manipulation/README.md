@@ -123,25 +123,43 @@ JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
   --franka-assets /path/to/franka-cache --device cuda:0 --output results/lift.json
 ```
 
-The example runs three backbone stiffnesses in one heterogeneous batch using
-configuration observations and tendon/arm actuation. Its default payload is a
-19 cm hollow TPU bunny with a 2 mm wall and density 1,220 kg/m³, giving a mass
-of approximately 205 g. The arm waypoints provide clearance above the bunny.
-In the measured run, stiffness ×0.9 lifted it 14.38 cm and held it for 2.5 seconds;
-×1.0 did not lift far enough, and ×0.8 reached 11.58 cm but its hold was interrupted.
-The contact friction coefficient is 0.8 and remains a material-calibration choice.
+The example runs three geometries in one heterogeneous batch using configuration
+observations, ideal tendon forces, and bounded Franka drives. The default payload
+is a 19 cm hollow TPU bunny with a 2 mm wall and density 1,220 kg/m³. Its mass is
+205.13 g; mass, center of mass, and inertia come from the same shell integration.
+The bunny uses rigid-body dynamics. Contact friction is 0.8, pending material-pair
+calibration.
 
-That initial result used 13 Gaussian points per segment. A subsequent repeat at
-13 points and refinement runs at 25 and 49 points all failed the complete hold.
-Those runs used the same physical settings and controller, with JAX's platform
-allocator enabled to fit shared GPU memory. The cause of the discrepancy has
-not been isolated. Treat this as a controller example whose repeatability and
-grasp margins still need validation.
+| Design | Total backbone length | Grasping-section radius | Grasping-section Young's modulus |
+|---|---:|---:|---:|
+| 1 | 46 cm | 8 mm | 2.0 MPa |
+| 2 | 52 cm | 10 mm | 2.0 MPa |
+| 3 | 52 cm | 11 mm | 1.8 MPa |
 
-Use `--payload lightweight` to reproduce the earlier 12 cm, 50 g fixture, where
-all three stiffnesses completed the hold. Results cover a fixed arm-mounted
-scene; standalone lifting, varied scenes, sensor control, and pick-and-place
-controllers remain to be demonstrated.
+All designs have two 8 cm proximal modules of radius 12 mm, followed by three
+grasping modules. The arm starts above the bunny, approaches a lower wrist pose,
+and lifts over three seconds. Closing tension scales with `E*r^4` for the fixed
+6 mm tendon offsets; the reference hold tensions are 26, 30, and 30 N. The
+controller measures proximal strains for feedback. It never prescribes backbone
+or object motion. The demonstrated contact grasp engages the bunny's head/ears.
+
+At 17 Gaussian points and 1 ms physics steps, all three designs completed lifts
+of approximately 22–28 cm and continuous 2.5-second holds. Recorded hold contact
+loads came entirely from the continuum backbone, with zero table or rigid-arm
+load and no numerical errors. The opt-in acceptance test runs this public example
+in a fresh process and checks the payload, resolution, geometry variation, hold,
+and recorded contact loads.
+
+The earlier controller was sensitive to contact ordering and grasp placement.
+Deterministic point-contact ordering now removes the observed divergence between
+identically initialized worlds. The revised approach, lift clearance, and
+geometry-dependent tensions improve the grasp margin. These demonstrations cover
+a fixed arm-mounted scene; standalone lifting, broad pose variation, sensor
+control, and pick-and-place controllers remain to be demonstrated.
+
+`--payload lightweight` retains the earlier 12 cm, 50 g fixture and its three
+stiffness variants. `--approach-joints`, `--lift-joints`, `--lift-duration`,
+`--wrap-force`, and `--hold-force` expose the controller's calibration parameters.
 
 ## Numerical resolution
 

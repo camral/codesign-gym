@@ -44,7 +44,12 @@ LIFT = np.array(
     ]
 )
 SCALES = np.array([1.0, 0.9, 0.8])
-# Clearance for the 19 cm bunny: flange heights 0.27 m and 0.48 m.
+# The hollow-payload designs vary grasping radius, length, and stiffness.
+HOLLOW_SCALES = np.array([1.0, 1.0, 0.9])
+HOLLOW_RADII = np.array([0.008, 0.010, 0.011])
+HOLLOW_LENGTHS = np.array([0.10, 0.12, 0.12])
+# Start above the 19 cm bunny, approach at 0.16 m, then lift to 0.55 m.
+HOLLOW_APPROACH = HOME.tolist()
 HOLLOW_HOME = [
     0.29379654,
     0.55860704,
@@ -55,13 +60,13 @@ HOLLOW_HOME = [
     -2.6396575,
 ]
 HOLLOW_LIFT = [
-    0.4810562,
-    0.08119802,
-    -1.0389643,
-    -2.0400581,
-    1.3319057,
-    1.0588803,
-    -2.1640897,
+    0.5322937369,
+    -0.03381550685,
+    -1.0516757965,
+    -1.9630497694,
+    1.3381309509,
+    1.1015404463,
+    -1.9943231344,
 ]
 
 
@@ -70,12 +75,17 @@ def smooth(value):
     return x**3 * (10 + x * (-15 + 6 * x))
 
 
-def designs(config):
+def designs(config, *, payload="hollow-tpu"):
     result = []
-    for scale in SCALES:
+    hollow = payload == "hollow-tpu"
+    scales = HOLLOW_SCALES if hollow else SCALES
+    radii = HOLLOW_RADII if hollow else np.full(3, 0.008)
+    lengths = HOLLOW_LENGTHS if hollow else np.full(3, 0.10)
+    for scale, radius, length in zip(scales, radii, lengths):
         d = base_embodiment(config)
-        d["segment_radius_start"][1::2] = 0.008
-        d["segment_radius_end"][1::2] = 0.008
+        d["segment_radius_start"][1::2] = radius
+        d["segment_radius_end"][1::2] = radius
+        d["segment_length"][1::2] = length
         d["soft_young_modulus"][1::2] = 2e6 * scale
         d["segment_length"][[1, 3]] = 0.08
         d["segment_radius_start"][[1, 3]] = 0.012
@@ -88,14 +98,41 @@ def designs(config):
 
 
 class FrankaLift:
-    def __init__(self, env, wrap_force=22.0, hold_force=30.0, *, home=HOME, lift=LIFT):
+    def __init__(
+        self,
+        env,
+        wrap_force=22.0,
+        hold_force=30.0,
+        *,
+        home=HOME,
+        approach=None,
+        lift=LIFT,
+        lift_duration=2.0,
+    ):
         self.env, self.wrap_force, self.hold_force = env, wrap_force, hold_force
         self.home, self.lift = np.asarray(home), np.asarray(lift)
+        self.approach = self.home if approach is None else np.asarray(approach)
+        self.lift_duration = lift_duration
 
     def reset(self, mask=None):
         if mask is None:
-            self.time = np.zeros(3)
-            self.integral = np.zeros((3, 7))
+            self.time = np.zeros(self.env.num_envs)
+            self.integral = np.zeros((self.env.num_envs, 7))
+            self.proximal_scales = np.array(
+                [np.asarray(d["soft_young_modulus"])[[1, 3]] / 5e6 for d in self.env.designs]
+            )
+            # For these circular, untapered sections and 6 mm tendon offsets,
+            # equal free curvature requires tension proportional to E*r^4.
+            self.distal_gain = np.array(
+                [
+                    np.asarray(d["soft_young_modulus"])[[5, 7, 9]]
+                    / 2e6
+                    * (np.asarray(d["segment_radius_start"])[[5, 7, 9]] / 0.008) ** 4
+                    for d in self.env.designs
+                ]
+            )
+            self.wrap = np.broadcast_to(self.wrap_force, (self.env.num_envs,))[:, None]
+            self.hold = np.broadcast_to(self.hold_force, (self.env.num_envs,))[:, None]
             # Imported joint bounds are fixed calibration metadata.
             b = self.env.backend
             self.lower = b.model.joint_limit_lower.numpy()[b.arm_v[0]]
@@ -107,18 +144,22 @@ class FrankaLift:
     def __call__(self, obs):
         t = self.time
         dt = self.env.config.physics.control_dt
-        target = self.home + smooth((t[:, None] - 5.0) / 2.0) * (self.lift - self.home)
+        target = (
+            self.home
+            + smooth((t[:, None] - 0.5) / 1.5) * (self.approach - self.home)
+            + smooth((t[:, None] - 5.0) / self.lift_duration) * (self.lift - self.approach)
+        )
         self.integral = np.clip(self.integral + dt * 2 * (target - obs["arm_q"]), -0.2, 0.2)
-        action = np.zeros((3, 27))
+        action = np.zeros((self.env.num_envs, self.env.single_action_space.shape[0]))
         action[:, -7:] = np.clip(
             2 * (target + self.integral - self.lower) / (self.upper - self.lower) - 1, -1, 1
         )
         action[:, [8, 12, 16]] = (
-            smooth((t[:, None] - 1.5) / 2) * self.wrap_force
-            + smooth((t[:, None] - 3.5) / 0.75) * (self.hold_force - self.wrap_force)
-        ) * SCALES[:, None]
+            smooth((t[:, None] - 1.5) / 2) * self.wrap
+            + smooth((t[:, None] - 3.5) / 0.75) * (self.hold - self.wrap)
+        ) * self.distal_gain
         action[:, [11, 15, 19]] = (
-            smooth(t[:, None] / 0.3) * np.array([3.0, 1.0, 0.0]) * SCALES[:, None]
+            smooth(t[:, None] / 0.3) * np.array([3.0, 1.0, 0.0]) * self.distal_gain
         )
         for segment, angle in ((0, -1.2), (1, 1.2)):
             desired = angle * smooth(t / 1.5)
@@ -130,12 +171,12 @@ class FrankaLift:
                 5e6 * np.pi * 0.012**4 / 4 / 0.08 / 0.0084 * desired
                 + 60 * (desired - bend)
                 - 2 * rate
-            ) * SCALES
+            ) * self.proximal_scales[:, segment]
             action[:, 4 * segment + 3] = np.maximum(effort, 0)
             action[:, 4 * segment + 1] = np.maximum(-effort, 0)
             bend = obs["q_soft"][:, 2 * segment + 1, 6]
             rate = obs["qd_soft"][:, 2 * segment + 1, 6]
-            effort = (-60 * bend - 2 * rate) * SCALES
+            effort = (-60 * bend - 2 * rate) * self.proximal_scales[:, segment]
             action[:, 4 * segment] = np.maximum(effort, 0)
             action[:, 4 * segment + 2] = np.maximum(-effort, 0)
         if round(t[0] / dt) % 25 == 0:
@@ -158,11 +199,18 @@ def parse_args(argv=None):
     )
     parser.add_argument("--spacing", type=float, default=0.015)
     parser.add_argument("--wrap-force", type=float, default=22.0)
-    parser.add_argument("--hold-force", type=float, default=30.0)
+    parser.add_argument(
+        "--hold-force",
+        type=float,
+        default=None,
+        help="Override reference hold tension before stiffness/radius scaling",
+    )
     parser.add_argument("--seed", type=int, default=6000)
     parser.add_argument("--payload", choices=("hollow-tpu", "lightweight"), default="hollow-tpu")
     parser.add_argument("--home-joints", type=float, nargs=7)
     parser.add_argument("--lift-joints", type=float, nargs=7)
+    parser.add_argument("--approach-joints", type=float, nargs=7)
+    parser.add_argument("--lift-duration", type=float)
     parser.add_argument("--object-height", type=float)
     parser.add_argument("--shell-thickness", type=float, default=None)
     parser.add_argument("--material-density", type=float, default=1220.0)
@@ -177,6 +225,14 @@ def parse_args(argv=None):
         args.home_joints = HOLLOW_HOME if hollow else HOME.tolist()
     if args.lift_joints is None:
         args.lift_joints = HOLLOW_LIFT if hollow else LIFT.tolist()
+    if args.approach_joints is None:
+        args.approach_joints = HOLLOW_APPROACH if hollow else args.home_joints
+    if args.lift_duration is None:
+        args.lift_duration = 3.0 if hollow else 2.0
+    if args.lift_duration <= 0:
+        parser.error("--lift-duration must be positive")
+    if args.hold_force is None:
+        args.hold_force = [26.0, 30.0, 30.0] if hollow else 30.0
     if args.object_height is None:
         args.object_height = 0.19 if hollow else 0.12
     if args.shell_thickness is None and hollow:
@@ -209,9 +265,15 @@ def main():
     report, replay = evaluate(
         env,
         FrankaLift(
-            env, args.wrap_force, args.hold_force, home=args.home_joints, lift=args.lift_joints
+            env,
+            args.wrap_force,
+            args.hold_force,
+            home=args.home_joints,
+            approach=args.approach_joints,
+            lift=args.lift_joints,
+            lift_duration=args.lift_duration,
         ),
-        designs=designs(c),
+        designs=designs(c, payload=args.payload),
         seeds=list(range(args.seed, args.seed + 3)),
         trajectory=True,
         diagnostics=True,
@@ -224,8 +286,10 @@ def main():
         "wrap_force": args.wrap_force,
         "hold_force": args.hold_force,
         "home": args.home_joints,
+        "approach": args.approach_joints,
         "lift": args.lift_joints,
-        "stiffness_scales": SCALES,
+        "lift_duration": args.lift_duration,
+        "stiffness_scales": HOLLOW_SCALES if args.payload == "hollow-tpu" else SCALES,
     }
     bodies = env.backend.object_bodies
     report["object_dynamics"] = {
