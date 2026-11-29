@@ -28,6 +28,19 @@ def test_selected_designs_keep_their_force_calibration(example):
         example.parse_args(
             ["--franka-assets", "unused", "--payload", "lightweight", "--lift-path", "vertical"]
         )
+    prepared = example.parse_args(
+        ["--franka-assets", "unused", "--design-indices", "1", "2", "--lift-path", "prepared"]
+    )
+    assert prepared.hold_force == [35.0, 35.0]
+    assert prepared.opening_force == 6.0
+    assert prepared.lift_duration == 4.0
+    np.testing.assert_array_equal(prepared.home_joints, example.HOLLOW_LIFT)
+    with pytest.raises(SystemExit):
+        example.parse_args(
+            ["--franka-assets", "unused", "--lift-path", "prepared", "--home-joints"] + ["0"] * 7
+        )
+    with pytest.raises(SystemExit):
+        example.parse_args(["--franka-assets", "unused", "--opening-force", "-1"])
 
 
 def test_vertical_waypoints_preserve_flange_pose_between_samples(example):

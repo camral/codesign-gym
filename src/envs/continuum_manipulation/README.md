@@ -191,6 +191,34 @@ seed, and subsequent lanes use consecutive seeds. Repeating design indices
 tests multiple draws of the same morphology in the heterogeneous batch. The
 report records the selected designs, seeds, path, and task settings.
 
+The direct approach can move the bunny roughly 10 cm sideways while the proximal
+shape is forming, before distal wrapping begins. Raising the later holding
+tension cannot recover a missed acquisition. The `prepared` path addresses this
+by forming an open grasp at a raised wrist pose, descending over 3.5 seconds,
+closing, and then lifting vertically over four seconds:
+
+```bash
+JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
+  python examples/continuum_manipulation/franka_lift.py \
+  --franka-assets /path/to/franka-cache --device cuda:0 \
+  --lift-path prepared --design-indices 1 2 1 2 1 2 \
+  --position-jitter 0.002 --yaw-jitter 2 --seed 7400 \
+  --output results/prepared-lift.json
+```
+
+Its reference opening, wrapping, and holding tensions are 6, 22, and 35 N before
+the same stiffness/radius scaling. `--opening-force` changes the prepared opening.
+This controller is intended for the two thicker example geometries. It uses the
+same configuration feedback, ideal tendons, and bounded arm drives; it applies
+no object assistance. In the six fresh poses above, all six grasps lifted the
+bunny 26–31 cm and completed uninterrupted 2.5-second holds, with zero table or
+rigid-arm support during the holds and no numerical errors. The approach also
+recovered three previously failed calibration poses. These are small local
+perturbations, so validate new geometries and wider pose distributions separately.
+Success does not impose a contact-load limit: one fresh case had a transient
+aggregate backbone contact load of 215 N during its hold. The rigid payload and
+ideal tendon model do not establish safe loads for a physical hollow TPU print.
+
 ## Numerical resolution
 
 `PhysicsConfig.gauss_points` controls integration within each segment; it does

@@ -341,9 +341,7 @@ class FrankaLift:
             self.time[mask] = 0
             self.integral[mask] = 0
 
-    def __call__(self, obs):
-        t = self.time
-        dt = self.env.config.physics.control_dt
+    def arm_target(self, t):
         target = (
             self.home
             + smooth((t[:, None] - 0.5) / 1.5) * (self.approach - self.home)
@@ -363,15 +361,23 @@ class FrankaLift:
                 ],
                 axis=-1,
             )
+        return target
+
+    def closing_force(self, t):
+        return smooth((t[:, None] - 1.5) / 2) * self.wrap + smooth((t[:, None] - 3.5) / 0.75) * (
+            self.hold - self.wrap
+        )
+
+    def __call__(self, obs):
+        t = self.time
+        dt = self.env.config.physics.control_dt
+        target = self.arm_target(t)
         self.integral = np.clip(self.integral + dt * 2 * (target - obs["arm_q"]), -0.2, 0.2)
         action = np.zeros((self.env.num_envs, self.env.single_action_space.shape[0]))
         action[:, -7:] = np.clip(
             2 * (target + self.integral - self.lower) / (self.upper - self.lower) - 1, -1, 1
         )
-        action[:, [8, 12, 16]] = (
-            smooth((t[:, None] - 1.5) / 2) * self.wrap
-            + smooth((t[:, None] - 3.5) / 0.75) * (self.hold - self.wrap)
-        ) * self.distal_gain
+        action[:, [8, 12, 16]] = self.closing_force(t) * self.distal_gain
         action[:, [11, 15, 19]] = (
             smooth(t[:, None] / 0.3) * np.array([3.0, 1.0, 0.0]) * self.distal_gain
         )
@@ -403,6 +409,31 @@ class FrankaLift:
         return action
 
 
+class PreparedFrankaLift(FrankaLift):
+    """Form an open grasp above the object, descend, close, then lift vertically."""
+
+    def __init__(self, *args, opening_force=6.0, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.opening_force = opening_force
+
+    def arm_target(self, t):
+        fraction = 1 - smooth((t - 2.0) / 3.5) + smooth((t - 8.0) / self.lift_duration)
+        return np.stack(
+            [
+                np.interp(fraction, np.linspace(0, 1, len(VERTICAL_LIFT)), VERTICAL_LIFT[:, j])
+                for j in range(7)
+            ],
+            axis=-1,
+        )
+
+    def closing_force(self, t):
+        return (
+            smooth(t[:, None] / 1.5) * self.opening_force
+            + smooth((t[:, None] - 5.5) / 1.0) * (self.wrap - self.opening_force)
+            + smooth((t[:, None] - 6.5) / 0.75) * (self.hold - self.wrap)
+        )
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--franka-assets", required=True)
@@ -414,12 +445,18 @@ def parse_args(argv=None):
     parser.add_argument("--spacing", type=float, default=0.015)
     parser.add_argument("--wrap-force", type=float, default=22.0)
     parser.add_argument(
+        "--opening-force",
+        type=float,
+        default=6.0,
+        help="Prepared-path opening tension before stiffness/radius scaling",
+    )
+    parser.add_argument(
         "--hold-force",
         type=float,
         default=None,
         help="Override reference hold tension before stiffness/radius scaling",
     )
-    parser.add_argument("--lift-path", choices=("joint", "vertical"), default="joint")
+    parser.add_argument("--lift-path", choices=("joint", "vertical", "prepared"), default="joint")
     parser.add_argument(
         "--design-indices", type=int, nargs="+", choices=(0, 1, 2), default=[0, 1, 2]
     )
@@ -451,25 +488,40 @@ def parse_args(argv=None):
     )
     args = parser.parse_args(argv)
     hollow = args.payload == "hollow-tpu"
-    if args.lift_path == "vertical" and (
+    if args.lift_path in ("vertical", "prepared") and (
         not hollow or args.approach_joints is not None or args.lift_joints is not None
     ):
         parser.error("the calibrated vertical path requires the hollow TPU approach/lift poses")
+    if args.lift_path == "prepared" and args.home_joints is not None:
+        parser.error("the prepared path requires its calibrated raised home pose")
+    if not np.isfinite(args.opening_force) or args.opening_force < 0:
+        parser.error("--opening-force must be finite and nonnegative")
     if args.position_jitter < 0 or args.yaw_jitter < 0 or args.hold_duration <= 0:
         parser.error("jitter must be nonnegative and hold duration positive")
     if args.home_joints is None:
-        args.home_joints = HOLLOW_HOME if hollow else HOME.tolist()
+        args.home_joints = (
+            HOLLOW_LIFT
+            if args.lift_path == "prepared"
+            else (HOLLOW_HOME if hollow else HOME.tolist())
+        )
     if args.lift_joints is None:
         args.lift_joints = HOLLOW_LIFT if hollow else LIFT.tolist()
     if args.approach_joints is None:
         args.approach_joints = HOLLOW_APPROACH if hollow else args.home_joints
     if args.lift_duration is None:
-        args.lift_duration = 4.0 if args.lift_path == "vertical" else (3.0 if hollow else 2.0)
+        args.lift_duration = (
+            4.0 if args.lift_path in ("vertical", "prepared") else (3.0 if hollow else 2.0)
+        )
     if args.lift_duration <= 0:
         parser.error("--lift-duration must be positive")
     if args.hold_force is None:
         args.hold_force = [
-            ([26.0, 30.0, 30.0] if hollow else [30.0] * 3)[i] for i in args.design_indices
+            (
+                [35.0] * 3
+                if args.lift_path == "prepared"
+                else ([26.0, 30.0, 30.0] if hollow else [30.0] * 3)
+            )[i]
+            for i in args.design_indices
         ]
     if args.object_height is None:
         args.object_height = 0.19 if hollow else 0.12
@@ -512,7 +564,7 @@ def main():
     env = ContinuumManipulationVectorEnv(c, num_envs=len(args.design_indices), device=args.device)
     report, replay = evaluate(
         env,
-        FrankaLift(
+        (PreparedFrankaLift if args.lift_path == "prepared" else FrankaLift)(
             env,
             args.wrap_force,
             args.hold_force,
@@ -520,7 +572,8 @@ def main():
             approach=args.approach_joints,
             lift=args.lift_joints,
             lift_duration=args.lift_duration,
-            lift_waypoints=VERTICAL_LIFT if args.lift_path == "vertical" else None,
+            lift_waypoints=VERTICAL_LIFT if args.lift_path in ("vertical", "prepared") else None,
+            **({"opening_force": args.opening_force} if args.lift_path == "prepared" else {}),
         ),
         designs=[designs(c, payload=args.payload)[i] for i in args.design_indices],
         seeds=list(range(args.seed, args.seed + len(args.design_indices))),
@@ -529,7 +582,8 @@ def main():
         require_valid_initialization=True,
     )
     report["controller"] = {
-        "name": "franka_s_bend_wrap",
+        "name": "franka_prepared_wrap" if args.lift_path == "prepared" else "franka_s_bend_wrap",
+        "opening_force": args.opening_force if args.lift_path == "prepared" else None,
         "payload": args.payload,
         "source_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "wrap_force": args.wrap_force,
@@ -539,7 +593,7 @@ def main():
         "lift": args.lift_joints,
         "lift_duration": args.lift_duration,
         "lift_path": args.lift_path,
-        "lift_waypoints": VERTICAL_LIFT if args.lift_path == "vertical" else None,
+        "lift_waypoints": VERTICAL_LIFT if args.lift_path in ("vertical", "prepared") else None,
         "design_indices": args.design_indices,
         "stiffness_scales": (HOLLOW_SCALES if args.payload == "hollow-tpu" else SCALES)[
             args.design_indices
