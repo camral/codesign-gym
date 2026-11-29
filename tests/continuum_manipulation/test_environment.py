@@ -62,6 +62,25 @@ def test_schema_and_unbounded_force_interface():
     assert decode(e, c).sensors == ()
 
 
+@pytest.mark.parametrize(
+    "key,index",
+    [
+        ("segment_radius_start", 1),
+        ("tendon_route_start", (0, 0)),
+        ("sensor_fraction", 0),
+        ("segment_length", 0),  # An unused field must not lose its imaginary part either.
+    ],
+)
+def test_complex_design_values_are_rejected_without_casting(key, index):
+    config = Config(observation=ObservationConfig(mode="pose_sensors"))
+    design = base_embodiment(config)
+    design[key] = design[key].astype(complex)
+    design[key][index] += 0.002j
+    with pytest.raises(ValueError, match=f"finite real values: {key}"):
+        decode(design, config)
+    assert design[key][index].imag == 0.002
+
+
 def advance(task, *, steps=1, height=0.2, table=False, robot=True, valid=True, error=0, speed=0):
     for _ in range(steps):
         task.advance(

@@ -96,9 +96,10 @@ def decode(value, config: Config) -> Decoded:
         if (
             a.shape != leaf.shape
             or not np.issubdtype(a.dtype, np.number)
+            or np.iscomplexobj(a)
             or not np.isfinite(a).all()
         ):
-            raise ValueError(f"invalid shape or nonfinite values: {key}")
+            raise ValueError(f"expected schema shape and finite real values: {key}")
         if np.issubdtype(leaf.dtype, np.integer) and not np.equal(a, np.floor(a)).all():
             raise ValueError(f"noninteger values: {key}")
         if (a < leaf.low).any() or (a > leaf.high).any():
