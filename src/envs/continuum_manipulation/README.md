@@ -167,7 +167,7 @@ Prepare the NVIDIA USD assets once:
 
 ```bash
 python -m envs.continuum_manipulation.assets --directory /path/to/franka-cache
-python examples/continuum_manipulation/evaluate.py --franka-assets /path/to/franka-cache
+python examples/continuum_manipulation/policy_search/evaluate.py --franka-assets /path/to/franka-cache
 ```
 
 Set `RobotSetupConfig(arm_enabled=True, asset_directory="/path/to/franka-cache")`
@@ -240,12 +240,23 @@ A basic example creates three backbone designs and steps them together:
 JAX_PLATFORMS=cpu python examples/continuum_manipulation/rollout.py --steps 10
 ```
 
-Replace the example's constant tendon commands with your policy. The optional
-`train.py` and `evaluate.py` scripts illustrate policy search and checkpoint
-evaluation; their policy implementation lives in the examples directory.
+Replace the example's constant tendon commands with your policy. The
+[example directory guide](../../../examples/continuum_manipulation/README.md)
+explains the public workflow and supporting material.
 
-Recorded grasp demonstrations and their calibrated scripts are retained as
-[regression fixtures](../../../tests/continuum_manipulation/fixtures/README.md).
+The optional [policy-search example](../../../examples/continuum_manipulation/policy_search/README.md)
+has its own `train.py`, `evaluate.py`, and `policy.py`. It illustrates cross-entropy
+search over a reservoir policy's output weights for a fixed embodiment. It is not
+a joint morphology–policy optimizer, and successful grasp learning with this
+trainer has not been established. Co-design algorithms choose their own policy
+and training procedure. The environment never imports these example controllers.
+
+The hand-tuned controller used in the videos lives separately at
+`tests/continuum_manipulation/fixtures/franka_lift.py`, with its
+[regression report](../../../tests/continuum_manipulation/fixtures/README.md).
+It targets the recorded geometries and scenes and is not produced by the training
+example. A failure of that controller on another design does not reject the
+embodiment or establish that no controller can succeed.
 
 ## Numerical resolution
 
@@ -264,7 +275,7 @@ uv pip install -e '.[continuum-manipulation-rtx]'
 ```
 
 Use `render_mode="rgb_array"` to return an RGB frame of lane 0, or `"human"` for
-an interactive window. Use `--image output.png` with `evaluate.py` to save
+an interactive window. Use `--image output.png` with the optional `policy_search/evaluate.py` to save
 a rendered frame. Privileged replay records contain native body poses for rendering;
 these are separate from policy observations. Renderer setup errors are reported
 explicitly. Rendering does not advance physics.
@@ -276,11 +287,10 @@ denoising is disabled so replay seeks and lane changes do not mix image history.
 Direct `Renderer` callers can adjust `samples_per_pixel` to trade capture time
 for quality. See the [OVRTX path-tracing settings](https://nvidia-omniverse.github.io/ovrtx/0.7.0/sensors/cameras/render_modes/path_tracing.html).
 
-The examples directory contains three user workflows:
-
-- `rollout.py`: reset heterogeneous designs and step the simulation with example commands.
-- `train.py`: search for a policy and save a checkpoint.
-- `evaluate.py`: evaluate a checkpoint on declared seeds and save metrics and replay.
-
-Training and evaluation accept `--config` JSON and `--device`. Save reports,
-designs, controller parameters, asset hashes, and seeds together.
+Start with `examples/continuum_manipulation/rollout.py` to integrate an external
+controller. The optional `policy_search/train.py` and `policy_search/evaluate.py`
+CLIs accept `--config` JSON and `--device`; their outputs belong to that example
+algorithm. The generic `envs.continuum_manipulation.evaluation.evaluate` helper
+accepts your own callable policy with `reset(mask=None)` and records episode
+metrics, manifests and optional replay. Save reports, designs, controller
+parameters, asset hashes, and seeds together.

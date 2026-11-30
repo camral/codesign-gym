@@ -1,4 +1,9 @@
-"""Run a saved policy on declared seeds and save metrics, manifest, and replay."""
+"""Optional example: evaluate a reservoir-policy checkpoint on declared seeds.
+
+This CLI belongs to the policy-search example. For your own controller, use the
+public environment interface or envs.continuum_manipulation.evaluation.evaluate.
+Without --checkpoint it runs the example policy's untrained initialization.
+"""
 
 import argparse
 from dataclasses import replace

@@ -1,5 +1,18 @@
 # Recorded lift regression fixtures
 
+`franka_lift.py` is a hand-tuned controller and scene fixture for simulator
+regression checks. Its calibrated geometries, initial poses and trajectories
+produce the grasp videos below. It is maintained with the tests, independently
+of the environment and the optional policy-search example. It is not trained by
+that example and is not a general controller for submitted co-designs.
+
+For the public reset/step workflow, start with
+[`rollout.py`](../../../examples/continuum_manipulation/rollout.py).
+For an optional training illustration, see
+[`policy_search/`](../../../examples/continuum_manipulation/policy_search/README.md).
+The co-design algorithm supplies the policy and training procedure for benchmark
+runs; fixture outcomes establish only the recorded simulator checks.
+
 ## Current 5 mm validation
 
 Fresh CUDA runs at commit `3c4f4c5` use the current defaults: 5 mm collision

@@ -1,4 +1,8 @@
-"""Fixed-embodiment cross-entropy policy search with a native population batch."""
+"""Optional example: fixed-embodiment cross-entropy policy search.
+
+This illustrates one external training procedure. It does not optimize morphology
+or train the hand-tuned controllers used in the grasp regression videos.
+"""
 
 import argparse
 

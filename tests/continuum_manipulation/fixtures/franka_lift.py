@@ -1,4 +1,4 @@
-"""Reproduce recorded physical lift fixtures for simulator regression checks.
+"""Hand-tuned regression fixture: reproduce the recorded physical lift checks.
 
 The calibrated policy targets the fixture geometries and initial scenes. It uses
 permitted configuration observations and the environment's lift/hold predicate.
