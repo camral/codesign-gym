@@ -1,12 +1,62 @@
 # Recorded lift regression fixtures
 
+## Current 5 mm validation
+
+Fresh CUDA runs at commit `3c4f4c5` use the current defaults: 5 mm collision
+spacing, 8192 contact rows per world, 17 Gaussian points, and 1 ms physics steps.
+The controller parameters, 19 cm hollow TPU payload, and friction are unchanged.
+
+| Grasping section | Direct approach: maximum lift / hold | Prepared approach: maximum lift / hold |
+|---|---|---|
+| 8 mm radius, 2.0 MPa; 46 cm backbone | **22.1 cm / 2.5 s** | Not run |
+| 10 mm radius, 2.0 MPa; 52 cm backbone | **27.1 cm / 2.5 s** | **26.9 cm / 2.5 s** |
+| 11 mm radius, 1.8 MPa; 52 cm backbone | 1.3 cm / 0 s; failed pickup | 1.7 cm / 0 s; failed pickup |
+
+The direct run evaluates all three designs in one heterogeneous batch. The
+prepared run uses indices 1 and 2 with seeds 7400/7401, initial x/y offsets within
+±2 mm, and yaw within ±2 degrees. All five episodes completed without numerical
+errors. Every successful hold had continuous backbone support and zero table or
+rigid-arm support; recorded peak backbone loads during those holds were
+4.80 N and 12.93 N for the direct successes, and 10.53 N for the prepared success.
+These are replay samples at 50 Hz; the success predicate is evaluated at 1 kHz.
+
+The 11 mm result does **not** reproduce at the new default. In its prepared
+trial, the last recorded backbone contact is at 9.62 s while the table still
+supports the object. The bunny's center of mass finishes about 15 cm sideways
+from its start. It never satisfies the 10 cm lift threshold. This is a pickup
+failure, with zero qualifying hold time and no numerical error. No controller
+retuning was performed for these runs.
+
+Reproduce the current validation using defaults:
+
+```bash
+JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
+  python tests/continuum_manipulation/fixtures/franka_lift.py \
+  --franka-assets /path/to/franka-cache --device cuda:0 --output nominal.json
+
+JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
+  python tests/continuum_manipulation/fixtures/franka_lift.py \
+  --franka-assets /path/to/franka-cache --device cuda:0 \
+  --lift-path prepared --design-indices 1 2 \
+  --position-jitter 0.002 --yaw-jitter 2 --seed 7400 --output prepared.json
+```
+
+The opt-in physical acceptance test now uses the 5 mm default and requires the
+8 mm and 10 mm successes. It retains the third lane as a diagnostic outcome,
+without requiring it to fail, and checks all lanes for numerical errors. The
+fresh report and replay pass those assertions. This limited sample does not
+establish broad morphology or pose robustness.
+
+## Historical 15 mm validation
+
 These calibrated scripts preserve the recorded simulator validation runs.
 They are test fixtures for maintainers. The co-design algorithm supplies
 the policy used in benchmark evaluations. These recorded grasps used **15 mm**
 collision spacing and a 2048-row contact buffer; reproduction commands pin
 those historical settings explicitly.
 The current environment and script default is **5 mm**. The historical videos
-and success rates do not validate the new resolution.
+and success rates below do not validate the new resolution; the current results
+are recorded above.
 
 ```bash
 JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \

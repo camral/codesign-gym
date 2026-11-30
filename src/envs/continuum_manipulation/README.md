@@ -220,7 +220,10 @@ capacity of 8192 rows per world. Finer geometry increases the number of candidat
 contacts; the previous 2048-row capacity overflowed in the mixed-section check.
 The standalone mount filter covers capsule end caps touching or overlapping
 the table at the bolted interface, while distal table collisions remain enabled.
-Recorded grasp videos used 15 mm; their regression fixture pins that setting for reproduction. Changing
+Fresh 5 mm grasp checks reproduce the 8 mm and 10 mm fixture morphologies,
+but the 11 mm morphology misses acquisition with both tested approaches. The
+[fixture report](../../../tests/continuum_manipulation/fixtures/README.md) records
+all five outcomes and distinguishes the older 15 mm recordings. Changing
 collision spacing also changes the automatic self-collision exclusion window,
 which depends on spacing and section size. Validation of new contact settings
 must account for that change and measure task outcomes and computational cost.
