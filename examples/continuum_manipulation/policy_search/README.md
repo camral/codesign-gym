@@ -37,7 +37,3 @@ The hand-tuned controller used in the recorded grasp videos is separate, under
 These training scripts did not produce those controllers. The regression fixture
 checks specific simulator scenarios and does not define the policy used by a
 co-design algorithm.
-
-The previous top-level `examples/continuum_manipulation/{train,evaluate,policy}.py`
-files now live here. Use these explicit paths for the optional example. The
-public environment and generic evaluator interfaces are unchanged.

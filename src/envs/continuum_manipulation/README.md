@@ -6,7 +6,10 @@ joints, tendon layouts, and pose-sensor layouts. All worlds run together using
 Newton Cosserat's heterogeneous batching.
 
 Six presets combine `LiftFixed`, `LiftVaried`, or `PickPlace` with `State` or
-`Sensors`: for example, `ContinuumManipulation-LiftFixedState`.
+`Sensors`: for example, `ContinuumManipulation-LiftFixedState`. The external
+co-design algorithm selects the embodiment and supplies its policy and training
+procedure. The hand-tuned grasp demonstrations are separate simulator regression
+fixtures calibrated for specific geometries and scenes.
 
 ## Install and run
 
@@ -77,7 +80,10 @@ all-soft starting design. Neither choice restricts the co-design search.
 
 The embodiment dictionary controls:
 
-- Soft/rigid segment counts, segment lengths, taper, soft stiffness, and rigid inserts.
+- Soft/rigid segment counts, segment lengths, taper, and rigid inserts.
+- `soft_young_modulus`: soft Young's modulus from 0.1 to 5 MPa inclusive by
+  default, configurable through `min_modulus` and `max_modulus`. Zero in rigid
+  and unused slots.
 - `soft_material_damping`: independently optimized nonnegative finite viscosity
   per soft segment, in Pa s. Zero in rigid and unused slots. The base design uses
   `MorphologyConfig.material_damping` (1000 Pa s).
@@ -107,14 +113,14 @@ independent dictionary sampling can violate coupled geometry constraints.
 The default acceptance rules impose no upper segment or total backbone length,
 no upper section dimension, and no finite aspect-ratio range. Active lengths,
 radii/half-dimensions, and aspect ratios must be finite and strictly positive;
-circular sections require aspect ratio one. Optional experiment bounds remain
+circular sections require aspect ratio one. Optional experiment bounds are
 available through `max_length`, `max_soft_length`, `max_rigid_length`,
 `min_radius`, `max_radius`, `min_aspect_ratio`, and `max_aspect_ratio`; `None`
 disables an upper bound. Tendon routes must remain strictly inside each traversed
 section, and cannot cross passive hinges.
 
 Every active tendon must have an undeformed path length of at least **1 cm**
-(`min_tendon_reference_length=0.01`, provisional). This is the whole path,
+(`min_tendon_reference_length=0.01`, configurable). This is the whole path,
 including its transverse offset change and all traversed segments. It does not
 impose a minimum segment length. Comparisons at the threshold allow relative
 roundoff of 1e-12. Tendon capacity defaults to **32** and can be increased through
@@ -128,32 +134,18 @@ ranges do not restrict submitted designs. Link densities are proposed between
 0.5 and 2 times the configured base density; hinge coefficients between zero
 and twice their configured starting values (0.02 N m/rad and 0.002 N m s/rad).
 Density, Young's modulus, and damping vary independently in this idealized
-material model; a measured material catalog may restrict their combinations.
+material model without a measured material catalog constraining their combinations.
 The sampler's local tendon construction can fail for custom bounds that require
 tendons to span multiple segments; it reports an error rather than changing those
 bounds. Structural acceptance does not establish numerical stability or the
 validity of a rod approximation for every geometry.
 
-The `development-6` schema adds `segment_density`, `joint_stiffness`, and
-`joint_damping`. To migrate a saved design, copy its previous configured density
-to active segment slots, and its previous hinge coefficients to revolute
-connection slots; use zero elsewhere. Sensor capacity now defaults to 128;
-retain the old capacity for an existing policy or pad all sensor fields and
-adapt its input shape. These new design fields participate in model cache keys.
-
-The `development-5` schema replaces `soft_modules` with `max_segments` and removes
-the alternating slot layout. To retain the array shapes and slot indices of an
-older saved design, replace its old `soft_modules=N` configuration with
-`max_segments=2*N+1`; its existing slot positions remain valid. New reference
-designs use compact slots starting at zero. If changing capacities, pad the
-segment/tendon arrays consistently and adapt policies with fixed input/output
-sizes. Do not silently reinterpret old sensor indices.
-
-Version 4 already added `soft_material_damping` and raised default tendon capacity
-from 12 to 32. For earlier designs, add their original damping value in active
-soft slots and zero elsewhere, and retain the original configured tendon capacity
-or pad all tendon fields. The default base design activates three soft segments
-and twelve tendons.
+Save the complete embodiment dictionary and benchmark configuration together.
+Segment, tendon and sensor capacities determine array shapes and policy input/output
+sizes. Loading a design requires matching those capacities and preserving the
+segment-slot and tendon-boundary indexing conventions. Design fields participate
+in model cache keys. The base design activates three soft segments and twelve
+tendons at the default capacities.
 
 Actions contain `tendon_capacity` tensions followed by seven arm channels.
 Tensions are finite, nonnegative forces in newtons supplied by ideal actuators.
@@ -167,7 +159,6 @@ Prepare the NVIDIA USD assets once:
 
 ```bash
 python -m envs.continuum_manipulation.assets --directory /path/to/franka-cache
-python examples/continuum_manipulation/policy_search/evaluate.py --franka-assets /path/to/franka-cache
 ```
 
 Set `RobotSetupConfig(arm_enabled=True, asset_directory="/path/to/franka-cache")`
@@ -197,7 +188,17 @@ arm effort, numerical failures, and descriptive design quantities.
 
 The evaluation score rewards success with time and mechanical-work penalties;
 failures receive `failure_score`. Training adds progress rewards. See `ObjectiveConfig`
-for weights. Contact uses discrete points, Hunt–Crossley normal response, and
+for weights.
+
+## Simulation settings
+
+Every GVS segment uses **17 Gaussian integration points** and a degree-two
+Legendre strain basis. This resolution is fixed across all embodiments and
+controllers and recorded in the benchmark manifest. The environment rejects
+configuration overrides of the Gaussian-point count. Physics advances at 1 ms
+intervals, with policy actions held over 20 ms control intervals.
+
+Contact uses discrete points, Hunt–Crossley normal response, and
 separable friction. Deterministic point-contact ordering is enabled by default
 and recorded in the physics manifest.
 
@@ -213,20 +214,20 @@ overflow is reported as a numerical failure.
 At a 20 mm bend radius, the endpoint normal deviation of a midpoint tangent is
 about 0.16 mm over a 5 mm interval and 0.025 mm over 2 mm. These geometric estimates
 do not establish contact convergence. A 46 cm backbone uses 92 proxies at 5 mm
-and 230 at 2 mm. The independent GVS integration quadrature remains fixed at 17.
+and 230 at 2 mm. The independent GVS integration quadrature is fixed at 17.
 
-The `development-7` manifest records the new 5 mm default and a contact-buffer
-capacity of 8192 rows per world. Finer geometry increases the number of candidate
-contacts; the previous 2048-row capacity overflowed in the mixed-section check.
-The standalone mount filter covers capsule end caps touching or overlapping
-the table at the bolted interface, while distal table collisions remain enabled.
-Fresh 5 mm grasp checks reproduce the 8 mm and 10 mm fixture morphologies,
-but the 11 mm morphology misses acquisition with both tested approaches. The
-[fixture report](../../../tests/continuum_manipulation/fixtures/README.md) records
-all five outcomes and distinguishes the older 15 mm recordings. Changing
-collision spacing also changes the automatic self-collision exclusion window,
-which depends on spacing and section size. Validation of new contact settings
-must account for that change and measure task outcomes and computational cost.
+The contact buffer holds 8192 rows per world by default. The standalone mount
+filter covers capsule end caps touching or overlapping the table at the bolted
+interface; distal table collisions are enabled. The automatic self-collision
+exclusion window depends on collision spacing and section size. Assessing contact
+resolution therefore requires checking both collision geometry and filtering,
+along with task outcomes and computational cost.
+
+The [hand-tuned grasp fixture report](../../../tests/continuum_manipulation/fixtures/README.md)
+records unassisted lifts and 2.5-second holds for two of three tested geometries.
+The geometry with an 11 mm grasping-section radius misses acquisition with both
+tested approach sequences. These results apply to the calibrated policy and
+scenes; they do not establish general grasping performance or reject that design.
 
 ## Supplying a controller
 
@@ -258,13 +259,6 @@ It targets the recorded geometries and scenes and is not produced by the trainin
 example. A failure of that controller on another design does not reject the
 embodiment or establish that no controller can succeed.
 
-## Numerical resolution
-
-Every GVS segment uses **17 Gaussian integration points** and a degree-two
-Legendre strain basis. This resolution is fixed across all embodiments and
-controllers and recorded in the benchmark manifest. The environment rejects
-configuration overrides of the Gaussian-point count.
-
 ## Rendering
 
 Rendering uses Newton's native RTX viewer with the simulator's shapes and body
@@ -275,8 +269,9 @@ uv pip install -e '.[continuum-manipulation-rtx]'
 ```
 
 Use `render_mode="rgb_array"` to return an RGB frame of lane 0, or `"human"` for
-an interactive window. Use `--image output.png` with the optional `policy_search/evaluate.py` to save
-a rendered frame. Privileged replay records contain native body poses for rendering;
+an interactive window. Use `--image output.png` with the optional
+`policy_search/evaluate.py` to save a rendered frame. Privileged replay records
+contain native body poses for rendering;
 these are separate from policy observations. Renderer setup errors are reported
 explicitly. Rendering does not advance physics.
 
@@ -287,6 +282,8 @@ denoising is disabled so replay seeks and lane changes do not mix image history.
 Direct `Renderer` callers can adjust `samples_per_pixel` to trade capture time
 for quality. See the [OVRTX path-tracing settings](https://nvidia-omniverse.github.io/ovrtx/0.7.0/sensors/cameras/render_modes/path_tracing.html).
 
+## Evaluation and reproducibility
+
 Start with `examples/continuum_manipulation/rollout.py` to integrate an external
 controller. The optional `policy_search/train.py` and `policy_search/evaluate.py`
 CLIs accept `--config` JSON and `--device`; their outputs belong to that example
@@ -294,3 +291,8 @@ algorithm. The generic `envs.continuum_manipulation.evaluation.evaluate` helper
 accepts your own callable policy with `reset(mask=None)` and records episode
 metrics, manifests and optional replay. Save reports, designs, controller
 parameters, asset hashes, and seeds together.
+
+The benchmark manifest version is `development-7`. Reports include the benchmark
+configuration, dependency versions and source metadata, asset hashes, device,
+designs, seeds and episode metrics. Replay diagnostics are optional privileged
+records for analysis and rendering.
