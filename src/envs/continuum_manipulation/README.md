@@ -51,13 +51,20 @@ rigid-body dynamics; TPU deformation is not simulated.
 
 ## Design and control
 
-The default backbone has three soft modules and four optional rigid insertion
-slots. Soft modules activate bending, twist, extension, and shear. Connections
-can be fixed or passive revolute joints about a material axis.
+`MorphologyConfig.soft_modules` sets the maximum number of soft modules (default
+three). Each design activates one to that maximum; unused soft slots are zeroed.
+The default layout also has four optional rigid insertion slots. Active slots
+form a serial chain after unused slots are removed. Soft modules activate bending,
+twist, extension, and shear. Connections can be fixed or passive revolute joints
+about a material axis.
 
 The embodiment dictionary controls:
 
-- Segment lengths, taper, soft stiffness, and rigid inserts.
+- Soft-module count, segment lengths, taper, soft stiffness, and rigid inserts.
+- `soft_material_damping`: independently optimized nonnegative finite viscosity
+  per soft segment, in Pa s. Zero in rigid and unused slots. The base design uses
+  `MorphologyConfig.material_damping` (1000 Pa s); passive joint damping remains
+  a separate fixed configuration parameter.
 - `section_kind`: circular (0), rectangular (1), or elliptical (2).
 - `segment_radius_start/end`: material-y radius, semiaxis, or half-height.
   `section_aspect_ratio` gives the material-z half extent divided by that value,
@@ -68,6 +75,39 @@ The embodiment dictionary controls:
 
 Inactive fields use zero. Use `sample_valid_embodiment` to generate valid designs;
 independent dictionary sampling can violate coupled geometry constraints.
+
+The default acceptance rules impose no upper segment or total backbone length,
+no upper section dimension, and no finite aspect-ratio range. Active lengths,
+radii/half-dimensions, and aspect ratios must be finite and strictly positive;
+circular sections require aspect ratio one. Optional experiment bounds remain
+available through `max_length`, `max_soft_length`, `max_rigid_length`,
+`min_radius`, `max_radius`, `min_aspect_ratio`, and `max_aspect_ratio`; `None`
+disables an upper bound. Tendon routes must remain strictly inside each traversed
+section, and cannot cross passive hinges.
+
+Every active tendon must have an undeformed path length of at least **1 cm**
+(`min_tendon_reference_length=0.01`, provisional). This is the whole path,
+including its transverse offset change and all traversed segments. It does not
+impose a minimum segment length. Comparisons at the threshold allow relative
+roundoff of 1e-12. Tendon capacity defaults to **32** and can be increased through
+configuration; at least one tendon must be active. The capacity fixes padded
+action/observation sizes, while Newton Cosserat packs the active actuators.
+
+The sampler draws from finite proposal ranges (typically 5–10 cm soft modules,
+1–4 cm rigid inserts, aspect ratios 0.75–1.25, and damping 0–2000 Pa s) and varies
+soft-module and tendon counts. These proposal ranges do not restrict submitted
+designs. Its local tendon construction can fail for custom bounds that require
+tendons to span multiple modules; it reports an error rather than changing those
+bounds. Structural acceptance does not establish numerical stability or the
+validity of a rod approximation for every geometry.
+
+The `development-4` schema adds `soft_material_damping` and raises the default
+tendon capacity from 12 to 32. To reuse older saved designs, add damping values
+from their original material configuration in active soft slots and zero
+elsewhere, and either retain their original configured tendon capacity or pad
+all tendon fields to the new capacity. Policies with fixed input/output sizes
+must use matching capacities. The base design still activates three soft modules
+and twelve tendons under the default configuration.
 
 Actions contain `tendon_capacity` tensions followed by seven arm channels.
 Tensions are finite, nonnegative forces in newtons supplied by ideal actuators.

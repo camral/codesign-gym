@@ -16,6 +16,7 @@ class Segment:
     connection: str = "fixed"
     section: str = "circular"
     aspect_ratio: float = 1.0  # material z half extent / material y half extent
+    material_damping: float | None = None  # Pa s; None uses the compiler's material default.
 
     def contains(self, point, radius):
         y, z = point[0] / radius, point[1] / (radius * self.aspect_ratio)
@@ -66,6 +67,10 @@ class Design:
         if self.segments[0].connection != "fixed":
             raise ValueError("the root mount must be fixed")
         for s in self.segments:
+            if s.material_damping is not None and (
+                not math.isfinite(s.material_damping) or s.material_damping < 0
+            ):
+                raise ValueError("material damping must be finite and nonnegative")
             if s.section not in ("circular", "rectangular", "elliptical"):
                 raise ValueError("unsupported cross section")
             if not math.isfinite(s.aspect_ratio) or s.aspect_ratio <= 0:

@@ -46,6 +46,7 @@ def test_schema_and_unbounded_force_interface():
         decode(sample_valid_embodiment(c, seed), c)
     e = base_embodiment(c)
     e["segment_length"][1] = 1e-8
+    e["tendon_end_boundary"][:4] = 3  # Tendons span beyond the tiny segment to meet 1 cm.
     decode(e, c)  # No arbitrary minimum segment length.
     e["tendon_end_boundary"][0] = 3
     e["connection_kind"][3] = 1

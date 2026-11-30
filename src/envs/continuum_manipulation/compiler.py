@@ -108,7 +108,9 @@ def make_link(segment, material):
         density=material.density,
         young_modulus=s.young_modulus,
         shear_modulus=s.young_modulus / (2 * (1 + material.poisson_ratio)),
-        material_damping_coefficient=material.material_damping,
+        material_damping_coefficient=(
+            material.material_damping if s.material_damping is None else s.material_damping
+        ),
         reference_strain=[0, 0, 0, 1, 0, 0],
     )
 

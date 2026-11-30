@@ -9,22 +9,24 @@ from dataclasses import asdict, dataclass, field
 
 @dataclass(frozen=True)
 class MorphologyConfig:
-    soft_modules: int = 3
-    tendon_capacity: int = 12
+    soft_modules: int = 3  # Maximum; each design may activate 1..soft_modules.
+    tendon_capacity: int = 32
     sensor_capacity: int = 8
-    max_length: float = 0.9
-    max_soft_length: float = 0.30
-    max_rigid_length: float = 0.10
-    min_radius: float = 0.004
-    max_radius: float = 0.025
+    max_length: float | None = None
+    max_soft_length: float | None = None
+    max_rigid_length: float | None = None
+    min_radius: float = 0.0  # Active dimensions must still be strictly positive.
+    max_radius: float | None = None
+    min_aspect_ratio: float = 0.0
+    max_aspect_ratio: float | None = None
     min_modulus: float = 1e5
     max_modulus: float = 5e6
     density: float = 1000.0
     poisson_ratio: float = 0.45
-    material_damping: float = 1000.0
+    material_damping: float = 1000.0  # Base design / low-level compiler default, Pa s.
     joint_stiffness: float = 0.02
     joint_damping: float = 0.002
-    min_tendon_reference_length: float = 0.0
+    min_tendon_reference_length: float = 0.01
 
     @property
     def slots(self):
@@ -112,7 +114,7 @@ class Config:
     scene: SceneConfig = field(default_factory=SceneConfig)
     physics: PhysicsConfig = field(default_factory=PhysicsConfig)
     objective: ObjectiveConfig = field(default_factory=ObjectiveConfig)
-    version: str = "development-3"
+    version: str = "development-4"
 
     def __post_init__(self):
         m, p, o, t, s = (
@@ -172,8 +174,6 @@ class Config:
                 p.control_dt,
                 p.collision_spacing,
                 p.contact_stiffness,
-                m.max_length,
-                m.min_radius,
                 m.min_modulus,
                 m.density,
                 t.horizon,
@@ -205,6 +205,8 @@ class Config:
                 m.joint_stiffness,
                 m.joint_damping,
                 m.min_tendon_reference_length,
+                m.min_radius,
+                m.min_aspect_ratio,
                 p.contact_dissipation,
                 s.friction,
                 s.settle_time,
@@ -215,13 +217,24 @@ class Config:
             < 0
         ):
             raise ValueError("noise, damping, weights, and durations must be nonnegative")
-        if m.max_radius < m.min_radius or m.max_modulus < m.min_modulus:
+        for upper in (
+            m.max_length,
+            m.max_soft_length,
+            m.max_rigid_length,
+            m.max_radius,
+            m.max_aspect_ratio,
+        ):
+            if upper is not None and upper <= 0:
+                raise ValueError("optional morphology upper bounds must be positive or None")
+        if (
+            (m.max_radius is not None and m.max_radius < m.min_radius)
+            or (m.max_aspect_ratio is not None and m.max_aspect_ratio < m.min_aspect_ratio)
+            or m.max_modulus < m.min_modulus
+        ):
             raise ValueError("inverted morphology bounds")
 
         if (
             min(
-                m.max_soft_length,
-                m.max_rigid_length,
                 t.position_tolerance,
                 t.linear_velocity_tolerance,
                 t.angular_velocity_tolerance,
