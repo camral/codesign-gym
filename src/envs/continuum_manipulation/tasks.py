@@ -18,7 +18,7 @@ class TaskState:
         self.numerical_error = np.zeros(count, bool)
         self.drops = np.zeros(count, np.int32)
         self.was_lifted = np.zeros(count, bool)
-        self.completion_time = np.full(count, config.horizon)
+        self.completion_time = np.full(count, config.horizon, dtype=float)
 
     def reset(self, mask, heights):
         for name in (

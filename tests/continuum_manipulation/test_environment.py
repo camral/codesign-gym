@@ -161,6 +161,31 @@ def test_work_is_positive_per_actuator_and_failure_has_full_time():
     assert metrics.score(task, Config().objective)[0] == -1
 
 
+@pytest.mark.parametrize("horizon", [15, 15.0])
+def test_completion_time_preserves_fractional_seconds(horizon):
+    task = TaskState(2, TaskConfig(horizon=horizon))
+    task.reset(np.ones(2, bool), np.zeros(2))
+    for _ in range(2500):
+        task.advance(
+            0.001,
+            np.ones(2, bool),
+            height=np.full(2, 0.1),
+            table_support=np.zeros(2, bool),
+            robot_support=np.array([True, False]),
+            workspace=np.ones(2, bool),
+            position_error=np.zeros(2),
+            orientation_error=np.zeros(2),
+            linear_speed=np.zeros(2),
+            angular_speed=np.zeros(2),
+            valid=np.ones(2, bool),
+        )
+    assert task.success.tolist() == [True, False]
+    np.testing.assert_allclose(task.completion_time, [2.5, 15])
+    np.testing.assert_allclose(Metrics(2).score(task, Config().objective), [1 - 0.1 * 2.5 / 15, -1])
+    task.reset(np.array([True, False]), np.zeros(2))
+    np.testing.assert_array_equal(task.completion_time, [15, 15])
+
+
 def test_sensor_history_delay_and_reset_isolation():
     c = small_config(observation=ObservationConfig(mode="pose_sensors", history=2, latency_steps=1))
     d = [decode(base_embodiment(c), c)] * 2

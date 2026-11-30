@@ -6,10 +6,17 @@ joints, tendon layouts, and pose-sensor layouts. All worlds run together using
 Newton Cosserat's heterogeneous batching.
 
 Six presets combine `LiftFixed`, `LiftVaried`, or `PickPlace` with `State` or
-`Sensors`: for example, `ContinuumManipulation-LiftFixedState`. The external
-co-design algorithm selects the embodiment and supplies its policy and training
-procedure. The hand-tuned grasp demonstrations are separate simulator regression
-fixtures calibrated for specific geometries and scenes.
+`Sensors`: for example, `ContinuumManipulation-LiftFixedState`.
+
+| Task preset | Object initialization | Objective |
+|---|---|---|
+| `LiftFixed` | Fixed pose | Lift and hold |
+| `LiftVaried` | Varied pose | Lift and hold |
+| `PickPlace` | Varied pose | Qualifying lift, then release at a varied goal |
+
+The external co-design algorithm selects the embodiment and supplies its policy
+and training procedure. The hand-tuned grasp demonstrations are separate simulator
+regression fixtures calibrated for specific geometries and scenes.
 
 ## Install and run
 
@@ -45,7 +52,9 @@ preset. Use `dataclasses.replace` to change nested settings. `SceneConfig`
 specifies independent object and goal poses as `(x, y, yaw)` in metres and
 radians, with three-component sampling half widths. Pick-and-place samples goal
 yaw independently from object yaw. Goal position and lift height refer to the
-object's center of mass; observed object pose refers to its body origin.
+object's center of mass; observed object pose refers to its body origin. Object
+velocity contains COM linear velocity followed by angular velocity, both in the
+world-aligned mount/table frame.
 
 All registered presets default to a **19 cm hollow TPU bunny with a 2 mm wall**:
 `object_height=0.19`, `object_mass=None`, `object_shell_thickness=0.002`, and
@@ -92,6 +101,10 @@ The embodiment dictionary controls:
   source dynamics and reported mass. The allowed range is `0 < density < inf`
   with no finite upper bound; unused slots require zero. The base design uses
   1000 kg/m³, and the sampler proposes 500–2000 kg/m³ at that default.
+- `connection_kind`: fixed (0) or passive revolute (1); `connection_axis`
+  selects local x/y/z (0/1/2) for a hinge. The root must be fixed. Fixed
+  connections require axis zero; angular limits and rest geometry are not
+  co-design fields.
 - `joint_stiffness` and `joint_damping`: independently optimized finite,
   nonnegative coefficients per passive hinge, in N m/rad and N m s/rad. Both
   must be zero at fixed connections and unused slots. Zero permits a free hinge;
@@ -105,10 +118,15 @@ The embodiment dictionary controls:
 - Sensor count and material locations in the `Sensors` presets. The default
   capacity is **128**, configurable through `MorphologyConfig.sensor_capacity`;
   the base design only activates one sensor per soft link. Capacity controls
-  padding; only installed sensors are evaluated.
+  padding; only installed sensors are evaluated. Zero sensors and colocated
+  sensors are valid. `sensor_segment` selects an active segment slot and
+  `sensor_fraction` is a reference material arclength fraction in [0, 1], including
+  endpoints. `State` presets require all sensor fields to be zero.
 
-Inactive fields use zero. Use `sample_valid_embodiment` to generate valid designs;
-independent dictionary sampling can violate coupled geometry constraints.
+All fields require their declared array shapes and finite real values; integer
+fields must contain integers. Inactive fields use zero. Use
+`sample_valid_embodiment` to generate valid designs; independent dictionary
+sampling can violate coupled geometry constraints.
 
 The default acceptance rules impose no upper segment or total backbone length,
 no upper section dimension, and no finite aspect-ratio range. Active lengths,
@@ -148,9 +166,10 @@ in model cache keys. The base design activates three soft segments and twelve
 tendons at the default capacities.
 
 Actions contain `tendon_capacity` tensions followed by seven arm channels.
-Tensions are finite, nonnegative forces in newtons supplied by ideal actuators.
-Arm channels range from -1 to 1 and command joint positions through bounded
-position drives. `action_mask` marks active channels. Hardware cost is omitted
+Tensions are finite, nonnegative forces in newtons supplied by ideal actuators,
+with no finite upper bound, hidden clipping or motor dynamics. Inactive channels
+exert no force. Arm channels range from -1 to 1 and command joint positions
+through bounded position drives. `action_mask` marks active channels. Hardware cost is omitted
 from the objective.
 
 ## Franka Emika Robot setup
@@ -180,23 +199,62 @@ is reported as an initialization failure. `options={"reset_mask": mask}` resets
 selected lanes while preserving the others, including their observations and
 random streams. NEXT_STEP autoreset preserves each lane's design.
 
-Lift success requires a 10 cm rise and continuous robot support for 2.5 seconds.
-Pick-and-place additionally requires release, table support, placement within
-3 cm, and low speed for one second. Orientation tolerance is configurable.
-`info` reports success, maximum lift/hold, drops, mechanical work, contact load,
-arm effort, numerical failures, and descriptive design quantities.
+Task predicates are checked at every physics step. Defaults are:
 
-The evaluation score rewards success with time and mechanical-work penalties;
-failures receive `failure_score`. Training adds progress rewards. See `ObjectiveConfig`
-for weights.
+| Setting | Requirement |
+|---|---|
+| Lift height | COM rises at least 0.10 m above its settled initial height |
+| Lift hold | Continuous upward robot support without upward table support for 2.5 s; the timer resets on any interruption |
+| Placement prerequisite | Complete the qualifying 2.5 s lift |
+| Placement position | COM within 0.03 m of the goal |
+| Placement contact | Upward table support and no loaded robot contact |
+| Placement speed | Linear speed ≤0.02 m/s and angular speed ≤0.1 rad/s |
+| Placement duration | All placement conditions hold continuously for 1 s |
+| Placement orientation | Unconstrained by default; optional full rotation-angle tolerance in radians |
+| Episode horizon | 15 s after initialization |
+
+Robot support can come from the backbone or rigid arm. A loaded contact has
+force magnitude >1e-6 N; support additionally requires an upward component
+>1e-6 N. The hand-tuned fixture reports separately check that saved holding
+samples have backbone support with no table or rigid-arm load.
+
+Fixed starts use body-origin x/y = (0.24, 0) m and yaw = 0. Varied starts add
+independent uniform offsets of ±0.04 m in x, ±0.08 m in y and ±π in yaw.
+Pick-and-place goals use x/y = (0.24, 0.18) m with ±0.04 m offsets in each
+coordinate and independently sampled yaw ±π. Goal x/y must be at least 0.10 m
+from sampled initial x/y; goal z is the settled initial COM height. Distributions
+are shared across designs and do not filter for reachability.
+
+The workspace requires COM x in [−0.55, 1.05] m, y in [−0.65, 0.65] m and
+z > −0.20 m, with no upper z bound. Its x/y limits follow the configured table
+center and half extents. Success or leaving the workspace terminates an episode.
+Numerical failures and an unfinished episode at the horizon truncate it.
+Initialization uses 0.1 s settling with zero tendon tension and Franka home
+holding where present. Loaded robot/object contact during settling counts as a
+physical initialization failure; solver failure counts as a numerical failure.
+Structural rejection is separate from these rollout outcomes.
+
+`info` reports success, maximum lift/hold, drops, mechanical work, contact load,
+arm effort, numerical failures and descriptive design quantities. Completion
+time records fractional seconds on success and the configured horizon on failure.
+Positive work sums positive contributions per actuator at physics rate;
+absorbed work is recorded separately. Both are mechanical work in joules.
+Initialization work is reported separately from episode work.
+
+With default `ObjectiveConfig`, successful episodes score
+`1 - 0.1 * completion_time / horizon - 0.01 * positive_work / (1 J + positive_work)`;
+failures score −1. Hardware cost is omitted. Training reward adds bounded
+improvements in best approach, lift, hold/transport and success/release progress,
+with weights 0.25, 0.35, 0.25 and 0.15, plus the score at termination/truncation.
+The official score is separate from that shaped return.
 
 ## Simulation settings
 
 Every GVS segment uses **17 Gaussian integration points** and a degree-two
 Legendre strain basis. This resolution is fixed across all embodiments and
 controllers and recorded in the benchmark manifest. The environment rejects
-configuration overrides of the Gaussian-point count. Physics advances at 1 ms
-intervals, with policy actions held over 20 ms control intervals.
+configuration overrides of the Gaussian-point count. By default, physics advances
+at 1 ms intervals, with policy actions held over 20 ms control intervals.
 
 Contact uses discrete points, Hunt–Crossley normal response, and
 separable friction. Deterministic point-contact ordering is enabled by default
