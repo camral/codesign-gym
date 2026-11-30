@@ -15,10 +15,11 @@ The controller parameters, 19 cm hollow TPU payload, and friction are unchanged.
 The direct run evaluates all three designs in one heterogeneous batch. The
 prepared run uses indices 1 and 2 with seeds 7400/7401, initial x/y offsets within
 ±2 mm, and yaw within ±2 degrees. All five episodes completed without numerical
-errors. Every successful hold had continuous backbone support and zero table or
-rigid-arm support; recorded peak backbone loads during those holds were
+errors. Every saved hold sample had backbone support and zero table or rigid-arm
+load; recorded peak backbone loads during those holds were
 4.80 N and 12.93 N for the direct successes, and 10.53 N for the prepared success.
-These are replay samples at 50 Hz; the success predicate is evaluated at 1 kHz.
+These are replay samples at 50 Hz. The 1 kHz success predicate checks continuous
+upward robot contact without table support.
 
 The 11 mm result does **not** reproduce at the new default. In its prepared
 trial, the last recorded backbone contact is at 9.62 s while the table still
