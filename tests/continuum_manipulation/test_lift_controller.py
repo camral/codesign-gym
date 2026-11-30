@@ -24,6 +24,7 @@ def test_selected_designs_keep_their_force_calibration(example):
     )
     assert args.hold_force == [30.0, 26.0, 30.0]
     assert args.lift_duration == 4.0
+    assert args.spacing == 0.005
     with pytest.raises(SystemExit):
         example.parse_args(["--franka-assets", "unused", "--gauss-points", "25"])
     with pytest.raises(SystemExit):

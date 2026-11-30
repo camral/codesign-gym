@@ -141,11 +141,28 @@ class ManipulationBatch:
                 self.table_shapes.append(table)
                 self.object_bodies.append(obj)
                 self.asset_manifest["object"] = manifest
-                # The first rod proxy is part of the bolted mount in a standalone scene.
+                # Capsule end caps near the fixed mount overlap the table in the
+                # reference geometry. Refinement can put several proxies there.
                 if arm is None:
-                    builder.add_shape_collision_filter_pair(
-                        table, int(mapping.collision_shape_indices.flat[0])
-                    )
+                    distance, sample = 0.0, 0
+                    for segment in design.design.segments:
+                        count = max(
+                            2, int(np.ceil(segment.length / config.physics.collision_spacing))
+                        )
+                        for j in range(count):
+                            start = distance + j * segment.length / count
+                            radius = (
+                                segment.radius_start
+                                + (segment.radius_end - segment.radius_start) * (j + 0.5) / count
+                            )
+                            if sample == 0 or (
+                                segment.section == "circular" and start <= radius + 1e-12
+                            ):
+                                builder.add_shape_collision_filter_pair(
+                                    table, int(mapping.collision_shape_indices.flat[sample])
+                                )
+                            sample += 1
+                        distance += segment.length
                 builder.end_world()
             self.model = builder.finalize(device=device)
             entries = [

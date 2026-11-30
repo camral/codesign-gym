@@ -2,12 +2,16 @@
 
 These calibrated scripts preserve the recorded simulator validation runs.
 They are test fixtures for maintainers. The co-design algorithm supplies
-the policy used in benchmark evaluations.
+the policy used in benchmark evaluations. These recorded grasps used **15 mm**
+collision spacing and a 2048-row contact buffer; reproduction commands pin
+those historical settings explicitly.
+The current environment and script default is **5 mm**. The historical videos
+and success rates do not validate the new resolution.
 
 ```bash
 JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
   python tests/continuum_manipulation/fixtures/franka_lift.py \
-  --franka-assets /path/to/franka-cache --device cuda:0 --output results/lift.json
+  --franka-assets /path/to/franka-cache --device cuda:0 --spacing 0.015 --contact-capacity 2048 --output results/lift.json
 ```
 
 The fixture runs three geometries in one heterogeneous batch using configuration
@@ -53,7 +57,7 @@ The thicker designs also support a calibrated vertical lift:
 ```bash
 JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
   python tests/continuum_manipulation/fixtures/franka_lift.py \
-  --franka-assets /path/to/franka-cache --device cuda:0 \
+  --franka-assets /path/to/franka-cache --device cuda:0 --spacing 0.015 --contact-capacity 2048 \
   --lift-path vertical --design-indices 1 2 --hold-duration 5 \
   --output results/vertical-lift.json
 ```
@@ -87,7 +91,7 @@ closing, and then lifting vertically over four seconds:
 ```bash
 JAX_PLATFORMS=cuda XLA_PYTHON_CLIENT_PREALLOCATE=false \
   python tests/continuum_manipulation/fixtures/franka_lift.py \
-  --franka-assets /path/to/franka-cache --device cuda:0 \
+  --franka-assets /path/to/franka-cache --device cuda:0 --spacing 0.015 --contact-capacity 2048 \
   --lift-path prepared --design-indices 1 2 1 2 1 2 \
   --position-jitter 0.002 --yaw-jitter 2 --seed 7400 \
   --output results/prepared-lift.json

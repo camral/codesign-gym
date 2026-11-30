@@ -13,7 +13,12 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from envs.continuum_manipulation.config import Config, MorphologyConfig, RobotSetupConfig
+from envs.continuum_manipulation.config import (
+    Config,
+    MorphologyConfig,
+    PhysicsConfig,
+    RobotSetupConfig,
+)
 from envs.continuum_manipulation.embodiment import base_embodiment
 from envs.continuum_manipulation.evaluation import evaluate, write_report
 from envs.continuum_manipulation.rendering import render_replay
@@ -439,7 +444,8 @@ def parse_args(argv=None):
     parser.add_argument("--franka-assets", required=True)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--dt", type=float, default=0.001)
-    parser.add_argument("--spacing", type=float, default=0.015)
+    parser.add_argument("--spacing", type=float, default=PhysicsConfig().collision_spacing)
+    parser.add_argument("--contact-capacity", type=int, default=PhysicsConfig().contact_capacity)
     parser.add_argument("--wrap-force", type=float, default=22.0)
     parser.add_argument(
         "--opening-force",
@@ -554,7 +560,12 @@ def main():
             object_density=args.material_density,
             object_shell_spacing=args.shell_spacing,
         ),
-        physics=replace(c.physics, dt=args.dt, collision_spacing=args.spacing),
+        physics=replace(
+            c.physics,
+            dt=args.dt,
+            collision_spacing=args.spacing,
+            contact_capacity=args.contact_capacity,
+        ),
     )
     env = ContinuumManipulationVectorEnv(c, num_envs=len(args.design_indices), device=args.device)
     report, replay = evaluate(

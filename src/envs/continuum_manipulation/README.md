@@ -83,7 +83,9 @@ The embodiment dictionary controls:
   `MorphologyConfig.material_damping` (1000 Pa s).
 - `segment_density`: independently optimized finite, positive density per active
   soft or rigid link, in kg/m³. It determines link mass and inertia in both the
-  source dynamics and reported mass. The base design uses 1000 kg/m³.
+  source dynamics and reported mass. The allowed range is `0 < density < inf`
+  with no finite upper bound; unused slots require zero. The base design uses
+  1000 kg/m³, and the sampler proposes 500–2000 kg/m³ at that default.
 - `joint_stiffness` and `joint_damping`: independently optimized finite,
   nonnegative coefficients per passive hinge, in N m/rad and N m s/rad. Both
   must be zero at fixed connections and unused slots. Zero permits a free hinge;
@@ -199,19 +201,29 @@ for weights. Contact uses discrete points, Hunt–Crossley normal response, and
 separable friction. Deterministic point-contact ordering is enabled by default
 and recorded in the physics manifest.
 
-`PhysicsConfig.collision_spacing=0.015` sets a maximum reference interval
-length for collision proxies, with at least two proxies per segment. Circular
-links use capsules spanning these intervals; rectangular and elliptical links
-use the corresponding box/cylinder proxies. It is independent of the 17-point
-GVS integration quadrature. There are no 15 mm gaps between isolated samples.
-However, each proxy is locally straight with a sampled cross section, so tight
-bends, taper, and thin links may need smaller intervals. For scale, the endpoint
-normal deviation of a midpoint tangent from a circular arc of radius 20 mm is
-about 1.39 mm over a 15 mm interval, versus 0.16 mm over 5 mm. This is a geometric
-illustration, not a contact-convergence result. The current 15 mm default has
-not been validated across the unrestricted design space. A dynamic refinement
-study must also hold the physical self-collision exclusion window constant:
-the current automatic window depends on spacing and section size.
+`PhysicsConfig.collision_spacing=0.005` sets a **5 mm maximum reference interval**
+for collision proxies, with at least two proxies per segment. Circular links use
+capsules spanning these intervals; rectangular and elliptical links use the
+corresponding box/cylinder proxies. Each proxy is locally straight with a sampled
+cross section. Tighter bends, taper, and thinner sections may benefit from 2 mm
+spacing, configurable with `PhysicsConfig(collision_spacing=0.002)`.
+Finer or longer designs may also require a larger `contact_capacity`; buffer
+overflow is reported as a numerical failure.
+
+At a 20 mm bend radius, the endpoint normal deviation of a midpoint tangent is
+about 0.16 mm over a 5 mm interval and 0.025 mm over 2 mm. These geometric estimates
+do not establish contact convergence. A 46 cm backbone uses 92 proxies at 5 mm
+and 230 at 2 mm. The independent GVS integration quadrature remains fixed at 17.
+
+The `development-7` manifest records the new 5 mm default and a contact-buffer
+capacity of 8192 rows per world. Finer geometry increases the number of candidate
+contacts; the previous 2048-row capacity overflowed in the mixed-section check.
+The standalone mount filter covers capsule end caps touching or overlapping
+the table at the bolted interface, while distal table collisions remain enabled.
+Recorded grasp videos used 15 mm; their regression fixture pins that setting for reproduction. Changing
+collision spacing also changes the automatic self-collision exclusion window,
+which depends on spacing and section size. Validation of new contact settings
+must account for that change and measure task outcomes and computational cost.
 
 ## Supplying a controller
 

@@ -88,10 +88,10 @@ class PhysicsConfig:
     control_dt: float = 0.02
     gauss_points: int = GAUSS_POINTS  # Fixed benchmark resolution; recorded in manifests.
     deterministic_contacts: bool = True
-    collision_spacing: float = 0.015
+    collision_spacing: float = 0.005
     contact_stiffness: float = 100000.0
     contact_dissipation: float = 5.0  # s/m, Hunt–Crossley convention
-    contact_capacity: int = 2048
+    contact_capacity: int = 8192
 
     def __post_init__(self):
         if type(self.gauss_points) is not int or self.gauss_points != GAUSS_POINTS:
@@ -116,7 +116,7 @@ class Config:
     scene: SceneConfig = field(default_factory=SceneConfig)
     physics: PhysicsConfig = field(default_factory=PhysicsConfig)
     objective: ObjectiveConfig = field(default_factory=ObjectiveConfig)
-    version: str = "development-6"
+    version: str = "development-7"
 
     def __post_init__(self):
         m, p, o, t, s = (

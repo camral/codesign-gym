@@ -28,6 +28,10 @@ def test_heterogeneous_franka_lift_and_continuous_hold(tmp_path):
             assets,
             "--device",
             os.environ.get("CONTINUUM_TEST_DEVICE", "cpu"),
+            "--spacing",
+            "0.015",  # Resolution of the recorded grasp regression fixture.
+            "--contact-capacity",
+            "2048",
             "--output",
             str(report_path),
         ],
@@ -38,6 +42,7 @@ def test_heterogeneous_franka_lift_and_continuous_hold(tmp_path):
     report = json.loads(report_path.read_text())
     assert report["success_rate"] == 1
     assert report["manifest"]["physics"]["gauss_points"] == 17
+    assert report["manifest"]["physics"]["collision_spacing"] == 0.015
     assert report["manifest"]["physics"]["deterministic_contacts"]
     assert report["manifest"]["scene"]["object_height"] == 0.19
     assert report["manifest"]["scene"]["object_shell_thickness"] == 0.002

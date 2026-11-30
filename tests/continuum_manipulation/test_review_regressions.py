@@ -117,7 +117,7 @@ def test_mixed_sections_and_cached_coordinate_maps():
     np.testing.assert_allclose(batch.control.gvs.u.numpy(), 0.1)
     for _ in range(3):
         _, valid = batch.step(np.ones(3, bool))
-        assert valid.all()
+        assert valid.all(), (batch.failure_reason.tolist(), batch.peak_contact_count.tolist())
         batch.contacts()
 
 

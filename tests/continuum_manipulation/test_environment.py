@@ -462,6 +462,7 @@ def test_public_presets_and_single_adapter():
             )
             assert env.config.task.kind == ("pick_place" if task == "PickPlace" else "lift")
             assert env.config.task.varied_start == (task != "LiftFixed")
+            assert env.config.physics.collision_spacing == 0.005
             assert env.config.scene.object_height == 0.19
             assert env.config.scene.object_mass is None
             assert env.config.scene.object_shell_thickness == 0.002
@@ -477,3 +478,30 @@ def test_public_presets_and_single_adapter():
     assert not rejected and obs["object_pose"].shape == (7,)
     assert len(env.step(np.zeros(11))) == 5
     env.close()
+
+
+@pytest.mark.parametrize("spacing", [0.005, 0.002])
+def test_refined_capsules_filter_mount_overlap_and_retain_distal_table_contact(spacing):
+    pytest.importorskip("newton_cosserat")
+    from envs.continuum_manipulation.runtime_batch import ManipulationBatch
+
+    c = replace(small_config(), physics=PhysicsConfig(collision_spacing=spacing))
+    design = base_embodiment(c)
+    design["segment_length"][0] = 0.04
+    design["segment_radius_start"][0] = design["segment_radius_end"][0] = 0.01
+    batch = ManipulationBatch([decode(design, c)], c, "cpu")
+    shapes = batch.mappings[0].collision_shape_indices.ravel()
+    count = len(shapes)
+    table = batch.table_shapes[0]
+    pairs = batch.model.shape_collision_filter_pairs
+    for index, shape in enumerate(shapes):
+        filtered = tuple(sorted((table, int(shape)))) in pairs
+        assert filtered == (index * 0.04 / count <= 0.01 + 1e-12)
+    _, valid = batch.step(np.ones(1, bool))
+    assert valid.all()
+    result = batch.solver.contact_results
+    count = int(result.row_count.numpy()[0])
+    a, b = result.batch.shape0.numpy()[0, :count], result.batch.shape1.numpy()[0, :count]
+    table_rod = ((a == table) & np.isin(b, shapes)) | ((b == table) & np.isin(a, shapes))
+    forces = np.linalg.norm(result.row_force.numpy()[0, :count], axis=1)
+    assert np.max(forces[table_rod], initial=0) < 1e-6
