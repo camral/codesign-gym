@@ -6,6 +6,8 @@ import json
 import math
 from dataclasses import asdict, dataclass, field
 
+GAUSS_POINTS = 17
+
 
 @dataclass(frozen=True)
 class MorphologyConfig:
@@ -84,12 +86,16 @@ class SceneConfig:
 class PhysicsConfig:
     dt: float = 0.001
     control_dt: float = 0.02
-    gauss_points: int = 17
+    gauss_points: int = GAUSS_POINTS  # Fixed benchmark resolution; recorded in manifests.
     deterministic_contacts: bool = True
     collision_spacing: float = 0.015
     contact_stiffness: float = 100000.0
     contact_dissipation: float = 5.0  # s/m, Hunt–Crossley convention
     contact_capacity: int = 2048
+
+    def __post_init__(self):
+        if type(self.gauss_points) is not int or self.gauss_points != GAUSS_POINTS:
+            raise ValueError("continuum manipulation uses exactly 17 Gaussian points per segment")
 
 
 @dataclass(frozen=True)
@@ -155,7 +161,6 @@ class Config:
                 (m.max_segments, 1),
                 (m.tendon_capacity, 1),
                 (m.sensor_capacity, 0),
-                (p.gauss_points, 5),
                 (p.contact_capacity, 1),
                 (o.history, 1),
                 (o.latency_steps, 0),

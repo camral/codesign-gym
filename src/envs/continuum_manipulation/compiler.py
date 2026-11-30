@@ -15,7 +15,7 @@ from soromox.systems import (
     StrainBasisSpec,
 )
 
-from .config import MorphologyConfig
+from .config import GAUSS_POINTS, MorphologyConfig
 from .morphology import Design
 
 
@@ -34,7 +34,7 @@ def compile_robot(design, gauss_points, material, floating_base, base_pose, devi
 def make_robot(
     design: Design,
     *,
-    gauss_points: int = 17,
+    gauss_points: int = GAUSS_POINTS,
     material=None,
     floating_base=False,
     base_pose=None,
@@ -46,8 +46,8 @@ def make_robot(
     in MorphologyConfig. Poisson ratio remains a shared configuration parameter.
     """
     design.validate()
-    if isinstance(gauss_points, bool) or not isinstance(gauss_points, int) or gauss_points < 5:
-        raise ValueError("gauss_points must be an integer >= 5")
+    if type(gauss_points) is not int or gauss_points != GAUSS_POINTS:
+        raise ValueError("continuum manipulation uses exactly 17 Gaussian points per segment")
 
     # SoRoMoX's Warp dynamics use float64 model coefficients.
     jax.config.update("jax_enable_x64", True)

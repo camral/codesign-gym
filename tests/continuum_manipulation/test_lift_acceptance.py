@@ -1,4 +1,4 @@
-"""Opt-in physical lift acceptance; runs the public controller in a fresh process."""
+"""Opt-in physical lift acceptance; runs the regression fixture in a fresh process."""
 
 import json
 import os
@@ -23,7 +23,7 @@ def test_heterogeneous_franka_lift_and_continuous_hold(tmp_path):
     subprocess.run(
         [
             sys.executable,
-            str(root / "examples/continuum_manipulation/franka_lift.py"),
+            str(Path(__file__).parent / "fixtures/franka_lift.py"),
             "--franka-assets",
             assets,
             "--device",

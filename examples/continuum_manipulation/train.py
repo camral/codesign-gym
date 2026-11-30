@@ -3,9 +3,9 @@
 import argparse
 
 import numpy as np
+from policy import ReservoirPolicy
 
 import codesign_gym
-from envs.continuum_manipulation.baselines import ReservoirPolicy
 from envs.continuum_manipulation.config import Config
 from envs.continuum_manipulation.evaluation import evaluate, load_config, write_report
 

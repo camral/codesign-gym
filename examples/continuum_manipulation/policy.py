@@ -1,7 +1,7 @@
-"""Small feedforward/recurrent policy baselines with a trainable linear readout.
+"""Example policy for the train/evaluate scripts.
 
-The reservoir is fixed; cross-entropy search trains the readout. These are
-reproducible starting controllers, not a demonstrated grasping solution.
+Cross-entropy search trains a linear readout over fixed reservoir features.
+Co-design algorithms can supply their own policy and training procedure.
 """
 
 import numpy as np

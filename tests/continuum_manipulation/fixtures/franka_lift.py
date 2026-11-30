@@ -1,8 +1,8 @@
-"""Lift a bunny with a tendon-driven continuum robot mounted on a Franka arm.
+"""Reproduce recorded physical lift fixtures for simulator regression checks.
 
-This controller uses permitted configuration observations. Its proximal soft
-segments lower the grasping section while keeping the rigid wrist above the
-table. Success is measured by the environment's unchanged lift/hold predicate.
+The calibrated policy targets the fixture geometries and initial scenes. It uses
+permitted configuration observations and the environment's lift/hold predicate.
+Policy development for co-design runs belongs to the external algorithm.
 """
 
 import argparse
@@ -439,9 +439,6 @@ def parse_args(argv=None):
     parser.add_argument("--franka-assets", required=True)
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--dt", type=float, default=0.001)
-    parser.add_argument(
-        "--gauss-points", type=int, default=17, help="Quadrature points per segment (at least 5)"
-    )
     parser.add_argument("--spacing", type=float, default=0.015)
     parser.add_argument("--wrap-force", type=float, default=22.0)
     parser.add_argument(
@@ -557,9 +554,7 @@ def main():
             object_density=args.material_density,
             object_shell_spacing=args.shell_spacing,
         ),
-        physics=replace(
-            c.physics, dt=args.dt, gauss_points=args.gauss_points, collision_spacing=args.spacing
-        ),
+        physics=replace(c.physics, dt=args.dt, collision_spacing=args.spacing),
     )
     env = ContinuumManipulationVectorEnv(c, num_envs=len(args.design_indices), device=args.device)
     report, replay = evaluate(

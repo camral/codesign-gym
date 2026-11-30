@@ -40,10 +40,33 @@ def small_config(**kwargs):
     )
 
 
-@pytest.mark.parametrize("points", [3, 4])
-def test_quadrature_requires_upstream_minimum(points):
-    with pytest.raises(ValueError, match="integer configuration"):
+@pytest.mark.parametrize("points", [3, 5, 13, 16, 18, 25, 33, 17.0, True])
+def test_quadrature_is_fixed_at_17(points):
+    with pytest.raises(ValueError, match="exactly 17 Gaussian points"):
         Config(physics=PhysicsConfig(gauss_points=points))
+
+
+def test_fixed_quadrature_in_saved_configuration_and_compiler(tmp_path):
+    import json
+    from dataclasses import asdict
+
+    from envs.continuum_manipulation.evaluation import load_config
+
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps(asdict(Config())))
+    assert load_config(path).physics.gauss_points == 17
+    path.write_text(json.dumps({"physics": {"gauss_points": 25}}))
+    with pytest.raises(ValueError, match="exactly 17 Gaussian points"):
+        load_config(path)
+    with pytest.raises(ValueError, match="exactly 17 Gaussian points"):
+        replace(PhysicsConfig(), gauss_points=13)
+
+    pytest.importorskip("soromox")
+    from envs.continuum_manipulation.compiler import make_robot
+    from envs.continuum_manipulation.morphology import demo_designs
+
+    with pytest.raises(ValueError, match="exactly 17 Gaussian points"):
+        make_robot(demo_designs()[0], gauss_points=25)
 
 
 def test_schema_and_unbounded_force_interface():

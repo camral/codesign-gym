@@ -4,9 +4,9 @@ import argparse
 from dataclasses import replace
 
 from PIL import Image
+from policy import ReservoirPolicy
 
 import codesign_gym
-from envs.continuum_manipulation.baselines import ReservoirPolicy
 from envs.continuum_manipulation.config import (
     Config,
     ObservationConfig,

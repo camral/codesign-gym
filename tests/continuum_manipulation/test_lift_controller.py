@@ -1,4 +1,4 @@
-"""Check the calibrated lift path and its public controller interface."""
+"""Check the calibrated lift regression fixture."""
 
 import importlib.util
 import os
@@ -11,7 +11,7 @@ import pytest
 
 @pytest.fixture(scope="module")
 def example():
-    path = Path(__file__).resolve().parents[2] / "examples/continuum_manipulation/franka_lift.py"
+    path = Path(__file__).parent / "fixtures/franka_lift.py"
     spec = importlib.util.spec_from_file_location("franka_lift_example", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -24,7 +24,8 @@ def test_selected_designs_keep_their_force_calibration(example):
     )
     assert args.hold_force == [30.0, 26.0, 30.0]
     assert args.lift_duration == 4.0
-    assert args.gauss_points == 17
+    with pytest.raises(SystemExit):
+        example.parse_args(["--franka-assets", "unused", "--gauss-points", "25"])
     with pytest.raises(SystemExit):
         example.parse_args(
             ["--franka-assets", "unused", "--payload", "lightweight", "--lift-path", "vertical"]

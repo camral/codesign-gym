@@ -10,6 +10,7 @@ from newton_cosserat.gvs import add_gvs
 from newton_cosserat.solvers import SolverGVS
 
 from .compiler import make_robot
+from .config import GAUSS_POINTS
 from .morphology import Design
 
 
@@ -26,7 +27,7 @@ class ContinuumSoftRobotBatch:
         *,
         device: str = "cpu",
         dt: float = 0.001,
-        gauss_points: int = 17,
+        gauss_points: int = GAUSS_POINTS,
     ):
         if not designs:
             raise ValueError("at least one design is required")
