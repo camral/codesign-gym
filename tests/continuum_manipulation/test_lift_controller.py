@@ -3,6 +3,7 @@
 import importlib.util
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -41,6 +42,58 @@ def test_selected_designs_keep_their_force_calibration(example):
         )
     with pytest.raises(SystemExit):
         example.parse_args(["--franka-assets", "unused", "--opening-force", "-1"])
+
+
+def test_five_segment_grasp_fixture_and_feedback_use_compact_slots(example):
+    from envs.continuum_manipulation.config import Config, MorphologyConfig
+    from envs.continuum_manipulation.embodiment import decode
+
+    config = Config(morphology=MorphologyConfig(max_segments=5, tendon_capacity=20))
+    designs = example.designs(config)
+    for design in designs:
+        decoded = decode(design, config)
+        assert decoded.slots == (0, 1, 2, 3, 4)
+        np.testing.assert_allclose(design["segment_length"][:2], 0.08)
+        np.testing.assert_allclose(design["segment_radius_start"][:2], 0.012)
+        assert len(decoded.design.tendons) == 20
+    env = SimpleNamespace(
+        config=config,
+        num_envs=3,
+        designs=designs,
+        single_action_space=SimpleNamespace(shape=(27,)),
+        backend=SimpleNamespace(
+            arm_v=[np.arange(7)],
+            model=SimpleNamespace(
+                joint_limit_lower=SimpleNamespace(numpy=lambda: np.full(7, -3.0)),
+                joint_limit_upper=SimpleNamespace(numpy=lambda: np.full(7, 3.0)),
+            ),
+        ),
+    )
+    policy = example.FrankaLift(env)
+    obs = {
+        "arm_q": np.zeros((3, 7)),
+        "q_soft": np.zeros((3, 5, 18)),
+        "qd_soft": np.zeros((3, 5, 18)),
+    }
+    policy.reset()
+    policy.time[:] = 0.4
+    reference = policy(obs)
+    for segment in (0, 1):
+        policy.reset()
+        policy.time[:] = 0.4
+        obs["q_soft"][:] = 0
+        obs["q_soft"][:, segment, 3] = 0.3
+        actions = policy(obs)
+        assert np.isfinite(actions).all()
+        assert (
+            np.linalg.norm(
+                actions[:, 4 * segment : 4 * segment + 4]
+                - reference[:, 4 * segment : 4 * segment + 4]
+            )
+            > 0
+        )
+        other = np.r_[np.arange(4 * segment), np.arange(4 * segment + 4, 27)]
+        np.testing.assert_allclose(actions[:, other], reference[:, other])
 
 
 def test_vertical_waypoints_preserve_flange_pose_between_samples(example):

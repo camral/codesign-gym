@@ -1,7 +1,7 @@
 """Lift a bunny with a tendon-driven continuum robot mounted on a Franka arm.
 
 This controller uses permitted configuration observations. Its proximal soft
-modules lower the grasping section while keeping the rigid wrist above the
+segments lower the grasping section while keeping the rigid wrist above the
 table. Success is measured by the environment's unchanged lift/hold predicate.
 """
 
@@ -280,15 +280,15 @@ def designs(config, *, payload="hollow-tpu"):
     radii = HOLLOW_RADII if hollow else np.full(3, 0.008)
     lengths = HOLLOW_LENGTHS if hollow else np.full(3, 0.10)
     for scale, radius, length in zip(scales, radii, lengths):
-        d = base_embodiment(config)
-        d["segment_radius_start"][1::2] = radius
-        d["segment_radius_end"][1::2] = radius
-        d["segment_length"][1::2] = length
-        d["soft_young_modulus"][1::2] = 2e6 * scale
-        d["segment_length"][[1, 3]] = 0.08
-        d["segment_radius_start"][[1, 3]] = 0.012
-        d["segment_radius_end"][[1, 3]] = 0.012
-        d["soft_young_modulus"][[1, 3]] = 5e6 * scale
+        d = base_embodiment(config, num_segments=5)
+        d["segment_radius_start"][:5] = radius
+        d["segment_radius_end"][:5] = radius
+        d["segment_length"][:5] = length
+        d["soft_young_modulus"][:5] = 2e6 * scale
+        d["segment_length"][[0, 1]] = 0.08
+        d["segment_radius_start"][[0, 1]] = 0.012
+        d["segment_radius_end"][[0, 1]] = 0.012
+        d["soft_young_modulus"][[0, 1]] = 5e6 * scale
         for key in ("tendon_route_start", "tendon_route_end"):
             d[key][:8] *= 1.4
         result.append(d)
@@ -319,15 +319,15 @@ class FrankaLift:
             self.time = np.zeros(self.env.num_envs)
             self.integral = np.zeros((self.env.num_envs, 7))
             self.proximal_scales = np.array(
-                [np.asarray(d["soft_young_modulus"])[[1, 3]] / 5e6 for d in self.env.designs]
+                [np.asarray(d["soft_young_modulus"])[[0, 1]] / 5e6 for d in self.env.designs]
             )
             # For these circular, untapered sections and 6 mm tendon offsets,
             # equal free curvature requires tension proportional to E*r^4.
             self.distal_gain = np.array(
                 [
-                    np.asarray(d["soft_young_modulus"])[[5, 7, 9]]
+                    np.asarray(d["soft_young_modulus"])[[2, 3, 4]]
                     / 2e6
-                    * (np.asarray(d["segment_radius_start"])[[5, 7, 9]] / 0.008) ** 4
+                    * (np.asarray(d["segment_radius_start"])[[2, 3, 4]] / 0.008) ** 4
                     for d in self.env.designs
                 ]
             )
@@ -383,8 +383,8 @@ class FrankaLift:
         )
         for segment, angle in ((0, -1.2), (1, 1.2)):
             desired = angle * smooth(t / 1.5)
-            bend = obs["q_soft"][:, 2 * segment + 1, 3]
-            rate = obs["qd_soft"][:, 2 * segment + 1, 3]
+            bend = obs["q_soft"][:, segment, 3]
+            rate = obs["qd_soft"][:, segment, 3]
             # EI * curvature / route radius plus strain feedback; commands
             # remain ideal forces. No strain or object pose is prescribed.
             effort = (
@@ -394,8 +394,8 @@ class FrankaLift:
             ) * self.proximal_scales[:, segment]
             action[:, 4 * segment + 3] = np.maximum(effort, 0)
             action[:, 4 * segment + 1] = np.maximum(-effort, 0)
-            bend = obs["q_soft"][:, 2 * segment + 1, 6]
-            rate = obs["qd_soft"][:, 2 * segment + 1, 6]
+            bend = obs["q_soft"][:, segment, 6]
+            rate = obs["qd_soft"][:, segment, 6]
             effort = (-60 * bend - 2 * rate) * self.proximal_scales[:, segment]
             action[:, 4 * segment] = np.maximum(effort, 0)
             action[:, 4 * segment + 2] = np.maximum(-effort, 0)
@@ -533,7 +533,7 @@ def parse_args(argv=None):
 def main():
     args = parse_args()
     c = Config(
-        morphology=MorphologyConfig(soft_modules=5, tendon_capacity=20),
+        morphology=MorphologyConfig(max_segments=5, tendon_capacity=20),
         robot=RobotSetupConfig(True, args.franka_assets, tuple(args.home_joints)),
     )
     c = replace(

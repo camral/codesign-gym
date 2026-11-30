@@ -27,7 +27,7 @@ from envs.continuum_manipulation.tasks import TaskState
 
 def small_config(**kwargs):
     return Config(
-        morphology=MorphologyConfig(soft_modules=1, tendon_capacity=4),
+        morphology=MorphologyConfig(max_segments=1, tendon_capacity=4),
         scene=SceneConfig(object_kind="cylinder", settle_time=0.01),
         task=TaskConfig(horizon=0.04),
         **kwargs,
@@ -45,15 +45,15 @@ def test_schema_and_unbounded_force_interface():
     for seed in range(25):
         decode(sample_valid_embodiment(c, seed), c)
     e = base_embodiment(c)
-    e["segment_length"][1] = 1e-8
+    e["segment_length"][0] = 1e-8
     e["tendon_end_boundary"][:4] = 3  # Tendons span beyond the tiny segment to meet 1 cm.
     decode(e, c)  # No arbitrary minimum segment length.
     e["tendon_end_boundary"][0] = 3
-    e["connection_kind"][3] = 1
+    e["connection_kind"][1] = 1
     with pytest.raises(ValueError, match="cross a revolute"):
         decode(e, c)
     e = base_embodiment(c)
-    e["segment_length"][0] = 0.01
+    e["segment_length"][3] = 0.01
     with pytest.raises(ValueError, match="unused"):
         decode(e, c)
     e = base_embodiment(c)
@@ -69,7 +69,7 @@ def test_schema_and_unbounded_force_interface():
         ("segment_radius_start", 1),
         ("tendon_route_start", (0, 0)),
         ("sensor_fraction", 0),
-        ("segment_length", 0),  # An unused field must not lose its imaginary part either.
+        ("segment_length", 3),  # An unused field must not lose its imaginary part either.
     ],
 )
 def test_complex_design_values_are_rejected_without_casting(key, index):
@@ -202,7 +202,7 @@ def test_contact_batch_reset_topology_and_autoreset(mode, monkeypatch):
         assert not any(k.startswith(("q_", "qd_", "base_")) for k in reset[0])
         assert "q" not in reset[4]
     invalid = deepcopy(changed)
-    invalid["segment_length"][1] = -1
+    invalid["segment_length"][0] = -1
     _, rejected, _ = env.reset(
         options={"reset_mask": np.array([True, False])}, embodiment=[invalid, None]
     )
@@ -220,18 +220,19 @@ def test_joint_boundary_sensors_and_tendon_virtual_work():
     from envs.continuum_manipulation.runtime_batch import ManipulationBatch
 
     c = small_config(observation=ObservationConfig(mode="pose_sensors"))
-    e = base_embodiment(c)
-    e["segment_kind"][2] = 2
-    e["section_aspect_ratio"][2] = 1
-    e["segment_length"][2] = 0.03
-    e["segment_radius_start"][2] = e["segment_radius_end"][2] = 0.01
-    e["connection_kind"][2] = 1
-    e["connection_axis"][2] = 1
+    c = replace(c, morphology=replace(c.morphology, max_segments=2))
+    e = base_embodiment(c, num_segments=1)
+    e["segment_kind"][1] = 2
+    e["section_aspect_ratio"][1] = 1
+    e["segment_length"][1] = 0.03
+    e["segment_radius_start"][1] = e["segment_radius_end"][1] = 0.01
+    e["connection_kind"][1] = 1
+    e["connection_axis"][1] = 1
     e["sensor_active"][:] = 0
     e["sensor_segment"][:] = 0
     e["sensor_fraction"][:] = 0
     e["sensor_active"][:3] = 1
-    e["sensor_segment"][:3] = [1, 2, 1]
+    e["sensor_segment"][:3] = [0, 1, 0]
     e["sensor_fraction"][:3] = [1, 0, 0.37]
     e["tendon_route_end"][0] = [0.001, 0.004]
     b = ManipulationBatch([decode(e, c)], c, os.environ.get("CONTINUUM_TEST_DEVICE", "cpu"))
@@ -315,18 +316,18 @@ def test_franka_attachment_and_homogeneous_rigid_participant():
     env.close()
 
 
-def test_five_module_endpoint_uses_compiled_model_arclength():
+def test_five_segment_endpoint_uses_compiled_model_arclength():
     pytest.importorskip("newton_cosserat")
     from envs.continuum_manipulation.runtime_batch import ManipulationBatch
 
     c = replace(
         small_config(),
-        morphology=MorphologyConfig(soft_modules=5, tendon_capacity=20),
+        morphology=MorphologyConfig(max_segments=5, tendon_capacity=20),
         observation=ObservationConfig(mode="pose_sensors"),
     )
-    design = base_embodiment(c)
-    design["segment_length"][1::2] = [0.08, 0.08, 0.1, 0.1, 0.1]
-    design["sensor_segment"][0] = 9
+    design = base_embodiment(c, num_segments=5)
+    design["segment_length"][:5] = [0.08, 0.08, 0.1, 0.1, 0.1]
+    design["sensor_segment"][0] = 4
     design["sensor_fraction"][0] = 1
     # Python and the source model sum these lengths differently at the last
     # bit. Passing the Python sum previously rejected the endpoint as outside.

@@ -51,16 +51,30 @@ rigid-body dynamics; TPU deformation is not simulated.
 
 ## Design and control
 
-`MorphologyConfig.soft_modules` sets the maximum number of soft modules (default
-three). Each design activates one to that maximum; unused soft slots are zeroed.
-The default layout also has four optional rigid insertion slots. Active slots
-form a serial chain after unused slots are removed. Soft modules activate bending,
-twist, extension, and shear. Connections can be fixed or passive revolute joints
-about a material axis.
+`MorphologyConfig.max_segments` sets one shared capacity for **all GVS segments**
+(default **16**). A segment consists of a link and its proximal connection.
+Every slot may be unused (0), soft (1), or rigid (2), in any order. Designs must
+include at least one soft link. There are no dedicated rigid insertion slots or
+separate soft-link quota. Active slots form a serial chain after unused slots
+are removed; sensor indices refer to original slots, while tendon boundaries
+index that active chain.
+
+Soft segments activate bending, twist, extension, and shear. At degree two,
+each soft segment contributes 18 strain DOFs; a rigid link contributes zero.
+Each passive revolute connection adds one DOF, and the root connection is fixed.
+The default capacity therefore permits up to **303 internal GVS DOFs** (16 soft
+segments and 15 hinges). An arm-mounted floating GVS base adds six velocity DOFs;
+the catalog rigid arm is separate from this segment budget. A separate DOF limit
+is not imposed. All designs in a batch share fixed observation/action capacities,
+while Newton Cosserat packs their actual active coordinates and actuators.
+
+The base design uses three soft segments, or fewer when the configured capacity
+is below three. `base_embodiment(config, num_segments=...)` selects another
+all-soft starting design. Neither choice restricts the co-design search.
 
 The embodiment dictionary controls:
 
-- Soft-module count, segment lengths, taper, soft stiffness, and rigid inserts.
+- Soft/rigid segment counts, segment lengths, taper, soft stiffness, and rigid inserts.
 - `soft_material_damping`: independently optimized nonnegative finite viscosity
   per soft segment, in Pa s. Zero in rigid and unused slots. The base design uses
   `MorphologyConfig.material_damping` (1000 Pa s); passive joint damping remains
@@ -93,21 +107,27 @@ roundoff of 1e-12. Tendon capacity defaults to **32** and can be increased throu
 configuration; at least one tendon must be active. The capacity fixes padded
 action/observation sizes, while Newton Cosserat packs the active actuators.
 
-The sampler draws from finite proposal ranges (typically 5–10 cm soft modules,
+The sampler draws from finite proposal ranges (typically 5–10 cm soft segments,
 1–4 cm rigid inserts, aspect ratios 0.75–1.25, and damping 0–2000 Pa s) and varies
-soft-module and tendon counts. These proposal ranges do not restrict submitted
-designs. Its local tendon construction can fail for custom bounds that require
-tendons to span multiple modules; it reports an error rather than changing those
+total segment count, soft/rigid composition, and tendon count. These proposal
+ranges do not restrict submitted designs. Its local tendon construction can fail for custom bounds that require
+tendons to span multiple segments; it reports an error rather than changing those
 bounds. Structural acceptance does not establish numerical stability or the
 validity of a rod approximation for every geometry.
 
-The `development-4` schema adds `soft_material_damping` and raises the default
-tendon capacity from 12 to 32. To reuse older saved designs, add damping values
-from their original material configuration in active soft slots and zero
-elsewhere, and either retain their original configured tendon capacity or pad
-all tendon fields to the new capacity. Policies with fixed input/output sizes
-must use matching capacities. The base design still activates three soft modules
-and twelve tendons under the default configuration.
+The `development-5` schema replaces `soft_modules` with `max_segments` and removes
+the alternating slot layout. To retain the array shapes and slot indices of an
+older saved design, replace its old `soft_modules=N` configuration with
+`max_segments=2*N+1`; its existing slot positions remain valid. New reference
+designs use compact slots starting at zero. If changing capacities, pad the
+segment/tendon arrays consistently and adapt policies with fixed input/output
+sizes. Do not silently reinterpret old sensor indices.
+
+Version 4 already added `soft_material_damping` and raised default tendon capacity
+from 12 to 32. For earlier designs, add their original damping value in active
+soft slots and zero elsewhere, and retain the original configured tendon capacity
+or pad all tendon fields. The default base design activates three soft segments
+and twelve tendons.
 
 Actions contain `tendon_capacity` tensions followed by seven arm channels.
 Tensions are finite, nonnegative forces in newtons supplied by ideal actuators.
@@ -176,8 +196,8 @@ calibration.
 | 2 | 52 cm | 10 mm | 2.0 MPa |
 | 3 | 52 cm | 11 mm | 1.8 MPa |
 
-All designs have two 8 cm proximal modules of radius 12 mm, followed by three
-grasping modules. The arm starts above the bunny, approaches a lower wrist pose,
+All designs have two 8 cm proximal segments of radius 12 mm, followed by three
+grasping segments. The arm starts above the bunny, approaches a lower wrist pose,
 and lifts over three seconds. Closing tension scales with `E*r^4` for the fixed
 6 mm tendon offsets; the reference hold tensions are 26, 30, and 30 N. The
 controller measures proximal strains for feedback. It never prescribes backbone

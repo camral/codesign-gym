@@ -47,7 +47,7 @@ class Decoded:
 
 def embodiment_space(config: Config):
     m = config.morphology
-    s, t, k = m.slots, m.tendon_capacity, m.sensor_capacity
+    s, t, k = m.max_segments, m.tendon_capacity, m.sensor_capacity
 
     def ints(high, shape):
         return spaces.Box(0, high, shape, np.int32)
@@ -85,52 +85,55 @@ def embodiment_space(config: Config):
     )
 
 
-def base_embodiment(config: Config):
+def base_embodiment(config: Config, *, num_segments: int | None = None):
+    """Build a compact all-soft starting design, independent of the segment capacity."""
     space = embodiment_space(config)
     e = {key: np.zeros(leaf.shape, dtype=leaf.dtype) for key, leaf in space.spaces.items()}
     m = config.morphology
+    count = min(3, m.max_segments) if num_segments is None else num_segments
+    if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= m.max_segments:
+        raise ValueError("base segment count must be an integer within max_segments")
     aspect = np.clip(1.0, m.min_aspect_ratio, upper_bound(m.max_aspect_ratio))
     radius_low = m.min_radius / min(1.0, aspect)
     radius_high = upper_bound(m.max_radius) / max(1.0, aspect)
     if radius_low > radius_high:
         raise ValueError("section bounds cannot accommodate the base design")
-    for i in range(m.soft_modules):
-        s = 2 * i + 1
+    for s in range(count):
         e["segment_kind"][s] = 1
         e["section_kind"][s] = 0 if aspect == 1 else 2
         e["section_aspect_ratio"][s] = aspect
         e["segment_length"][s] = min(
             max(0.10, m.min_tendon_reference_length),
-            upper_bound(m.max_length) / m.soft_modules,
+            upper_bound(m.max_length) / count,
             upper_bound(m.max_soft_length),
         )
         e["segment_radius_start"][s] = np.clip(0.012, radius_low, radius_high)
         e["segment_radius_end"][s] = np.clip(0.010, radius_low, radius_high)
         e["soft_young_modulus"][s] = np.clip(1e6, m.min_modulus, m.max_modulus)
         e["soft_material_damping"][s] = m.material_damping
-    n = min(m.tendon_capacity, 4 * m.soft_modules)
+    n = min(m.tendon_capacity, 4 * count)
     for i in range(n):
-        segment = min(i // 4, m.soft_modules - 1)
+        segment = min(i // 4, count - 1)
         angle = (i % 4) * np.pi / 2
         offset = (
             0.6
-            * e["segment_radius_end"][2 * segment + 1]
+            * e["segment_radius_end"][segment]
             * min(1.0, aspect)
             * np.array([np.cos(angle), np.sin(angle)])
         )
         e["tendon_active"][i] = 1
-        # A configured short module is valid when its tendon spans other modules.
-        if e["segment_length"][2 * segment + 1] < m.min_tendon_reference_length:
+        # A configured short segment is valid when its tendon spans other segments.
+        if e["segment_length"][segment] < m.min_tendon_reference_length:
             e["tendon_start_boundary"][i] = 0
-            e["tendon_end_boundary"][i] = m.soft_modules
+            e["tendon_end_boundary"][i] = count
         else:
             e["tendon_start_boundary"][i] = segment
             e["tendon_end_boundary"][i] = segment + 1
         e["tendon_route_start"][i] = e["tendon_route_end"][i] = offset
     if config.observation.mode == "pose_sensors":
-        for i in range(min(m.sensor_capacity, m.soft_modules)):
+        for i in range(min(m.sensor_capacity, count)):
             e["sensor_active"][i] = 1
-            e["sensor_segment"][i] = 2 * i + 1
+            e["sensor_segment"][i] = i
             e["sensor_fraction"][i] = 0.9
     decode(e, config)
     return e
@@ -156,13 +159,11 @@ def decode(value, config: Config) -> Decoded:
             raise ValueError(f"out of bounds: {key}")
         e[key] = a.astype(leaf.dtype)
     kinds = e["segment_kind"]
-    if not np.isin(kinds[1::2], [0, 1]).all() or not np.isin(kinds[::2], [0, 2]).all():
-        raise ValueError("soft slots allow soft or unused; insertion slots allow rigid or unused")
     if not (kinds == 1).any():
         raise ValueError("a design needs at least one soft segment")
     slots = tuple(map(int, np.flatnonzero(kinds)))
     segments = []
-    for slot in range(m.slots):
+    for slot in range(m.max_segments):
         kind = kinds[slot]
         if kind == 0:
             if any(e[key][slot] != 0 for key in SEGMENT_FIELDS):
@@ -292,43 +293,40 @@ def sample_valid_embodiment(config: Config, rng=None):
     """Sample a finite proposal range within the configured acceptance bounds.
 
     Typical lengths are 5–10 cm soft and 1–4 cm rigid; these proposal ranges
-    are not validity limits. Tendons stay within individual soft modules.
+    are not validity limits. Tendons stay within individual soft segments.
     """
     rng = np.random.default_rng(rng)
     e = base_embodiment(config)
     m = config.morphology
-    soft_slots = np.sort(
-        rng.choice(np.arange(1, m.slots, 2), rng.integers(1, m.soft_modules + 1), replace=False)
-    )
-    for slot in range(m.slots):
-        if slot % 2 and slot not in soft_slots:
-            for key in SEGMENT_FIELDS:
-                e[key][slot] = 0
-        elif slot % 2:
+    template = {key: e[key][0] for key in SEGMENT_FIELDS}
+    for key in SEGMENT_FIELDS:
+        e[key][:] = 0
+    count = int(rng.integers(1, m.max_segments + 1))
+    active = np.sort(rng.choice(m.max_segments, count, replace=False))
+    kinds = rng.choice([1, 2], count, p=[0.7, 0.3])
+    if not (kinds == 1).any():
+        kinds[rng.integers(count)] = 1
+    for slot, kind in zip(active, kinds):
+        for key, value in template.items():
+            e[key][slot] = value
+        e["segment_kind"][slot] = kind
+        if kind == 1:
             low = max(min(0.05, upper_bound(m.max_soft_length)), m.min_tendon_reference_length)
             high = min(max(0.10, low), upper_bound(m.max_soft_length))
             if high < low:
                 raise ValueError(
-                    "sampler's within-module tendons cannot meet the minimum path length"
+                    "sampler's within-segment tendons cannot meet the minimum path length"
                 )
             e["segment_length"][slot] = rng.uniform(low, high)
             e["soft_young_modulus"][slot] = np.exp(
                 rng.uniform(np.log(m.min_modulus), np.log(m.max_modulus))
             )
             e["soft_material_damping"][slot] = rng.uniform(0, max(2000.0, 2 * m.material_damping))
-        elif rng.random() < 0.4:
-            # Use a compatible section from the base design for new rigid slots.
-            for key in (
-                "section_kind",
-                "section_aspect_ratio",
-                "segment_radius_start",
-                "segment_radius_end",
-            ):
-                e[key][slot] = e[key][soft_slots[0]]
-            e["segment_kind"][slot] = 2
+        else:
+            e["soft_young_modulus"][slot] = e["soft_material_damping"][slot] = 0
             high = min(0.04, upper_bound(m.max_rigid_length))
             e["segment_length"][slot] = rng.uniform(0.25 * high, high)
-    active = np.flatnonzero(e["segment_kind"])
+    soft_slots = active[kinds == 1]
     for slot in active:
         low = max(
             0.75,
@@ -350,8 +348,8 @@ def sample_valid_embodiment(config: Config, rng=None):
         if rng.random() < 0.25:
             e["connection_kind"][slot], e["connection_axis"][slot] = 1, rng.integers(3)
     if m.max_length is not None and e["segment_length"].sum() > m.max_length:
-        # Preserve the minimum path length of local soft-module tendons.
-        floors = np.zeros(m.slots)
+        # Preserve the minimum path length of local soft-segment tendons.
+        floors = np.zeros(m.max_segments)
         floors[soft_slots] = m.min_tendon_reference_length
         available = m.max_length - floors.sum()
         if available <= 0:

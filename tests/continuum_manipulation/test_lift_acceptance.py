@@ -42,7 +42,7 @@ def test_heterogeneous_franka_lift_and_continuous_hold(tmp_path):
     assert report["manifest"]["scene"]["object_height"] == 0.19
     assert report["manifest"]["scene"]["object_shell_thickness"] == 0.002
     np.testing.assert_allclose(report["object_dynamics"]["mass_kg"], 0.20513265, atol=1e-6)
-    assert len({d["segment_radius_start"][5] for d in report["designs"]}) == 3
+    assert len({d["segment_radius_start"][2] for d in report["designs"]}) == 3
     assert report["manifest"]["task"]["hold_duration"] == 2.5
     assert report["manifest"]["task"]["lift_height"] == 0.10
     assert report["manifest"]["task"]["horizon"] == 15

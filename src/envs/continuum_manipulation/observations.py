@@ -25,12 +25,12 @@ def observation_space(config):
     }
     if o.mode == "configuration":
         leaves.update(
-            q_soft=box((m.slots, 18)),
-            qd_soft=box((m.slots, 18)),
-            soft_mask=box((m.slots, 18)),
-            q_joint=box((m.slots,)),
-            qd_joint=box((m.slots,)),
-            joint_mask=box((m.slots,)),
+            q_soft=box((m.max_segments, 18)),
+            qd_soft=box((m.max_segments, 18)),
+            soft_mask=box((m.max_segments, 18)),
+            q_joint=box((m.max_segments,)),
+            qd_joint=box((m.max_segments,)),
+            joint_mask=box((m.max_segments,)),
             base_pose=box((7,)),
             base_velocity=box((6,)),
             base_mask=box((1,)),

@@ -40,10 +40,10 @@ def test_scene_poses_and_independent_goal_yaw():
 
 
 def test_non_circular_volume_and_route_validation():
-    c = Config(morphology=MorphologyConfig(soft_modules=1))
+    c = Config(morphology=MorphologyConfig(max_segments=1))
     design = base_embodiment(c)
-    design["section_kind"][1] = 1
-    design["section_aspect_ratio"][1] = 0.8
+    design["section_kind"][0] = 1
+    design["section_aspect_ratio"][0] = 0.8
     rectangle = decode(design, c).design
     segment = rectangle.segments[0]
     # Independent Simpson integration is exact for this quadratic tapered area.
@@ -56,7 +56,7 @@ def test_non_circular_volume_and_route_validation():
     design["tendon_route_start"][0] = (0.009, 0.007)
     design["tendon_route_end"][0] = (0.009, 0.007)
     decode(design, c)
-    design["section_kind"][1] = 2
+    design["section_kind"][0] = 2
     with pytest.raises(ValueError, match="section"):
         decode(design, c)
 
@@ -69,17 +69,17 @@ def test_mixed_sections_and_cached_coordinate_maps():
     from envs.continuum_manipulation.runtime_batch import ManipulationBatch
 
     c = Config(
-        morphology=MorphologyConfig(soft_modules=2),
+        morphology=MorphologyConfig(max_segments=2),
         scene=SceneConfig(object_kind="cylinder", settle_time=0),
     )
     designs = []
     for kind in range(3):
         e = base_embodiment(c)
-        e["section_kind"][[1, 3]] = kind
-        e["section_aspect_ratio"][[1, 3]] = (1, 0.8, 1.2)[kind]
+        e["section_kind"][[0, 1]] = kind
+        e["section_aspect_ratio"][[0, 1]] = (1, 0.8, 1.2)[kind]
         if kind:
-            e["connection_kind"][3] = 1
-            e["connection_axis"][3] = kind - 1
+            e["connection_kind"][1] = 1
+            e["connection_axis"][1] = kind - 1
         designs.append(decode(e, c))
     batch = ManipulationBatch(designs, c, os.environ.get("CONTINUUM_TEST_DEVICE", "cpu"))
     shape_types = batch.model.shape_type.numpy()
@@ -92,7 +92,7 @@ def test_mixed_sections_and_cached_coordinate_maps():
     v = np.linspace(-0.03, 0.03, int(batch.v_offsets[-1]))
     batch.state.gvs.q.assign(q)
     batch.state.gvs.qd.assign(v)
-    data = ConfigurationMap(batch, c.morphology.slots).read()
+    data = ConfigurationMap(batch, c.morphology.max_segments).read()
     for lane, (d, robot) in enumerate(zip(designs, batch.robots)):
         qi = q[batch.q_offsets[lane] : batch.q_offsets[lane + 1]]
         vi = v[batch.v_offsets[lane] : batch.v_offsets[lane + 1]]

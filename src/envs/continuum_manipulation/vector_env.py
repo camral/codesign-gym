@@ -132,7 +132,9 @@ class ContinuumManipulationVectorEnv(CoDesignVecEnv):
                 replacement.restore(saved, ~selected, source=old)
                 replacement.commands[~selected] = old.commands[~selected]
             self.backend = replacement
-            self.configuration_map = ConfigurationMap(replacement, self.config.morphology.slots)
+            self.configuration_map = ConfigurationMap(
+                replacement, self.config.morphology.max_segments
+            )
             self.sensor_locations = np.zeros(
                 (self.num_envs, self.config.morphology.sensor_capacity, 2)
             )

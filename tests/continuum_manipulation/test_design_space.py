@@ -24,10 +24,10 @@ from envs.continuum_manipulation.embodiment import (
 
 def sparse_design(config, soft_slots, tendon_count=1):
     design = base_embodiment(config)
-    for slot in range(1, config.morphology.slots, 2):
-        if slot not in soft_slots:
-            for key in SEGMENT_FIELDS:
-                design[key][slot] = 0
+    template = {key: design[key][0] for key in SEGMENT_FIELDS}
+    for key in SEGMENT_FIELDS:
+        design[key][:] = 0
+        design[key][soft_slots] = template[key]
     for key in TENDON_FIELDS:
         design[key][:] = 0
     design["tendon_active"][:tendon_count] = 1
@@ -77,7 +77,7 @@ def test_geometry_has_no_default_upper_caps_and_explicit_bounds_still_work():
 def test_variable_soft_count_sparse_slots_and_larger_tendon_capacity():
     config = Config(observation=ObservationConfig(mode="pose_sensors"))
     assert config.morphology.tendon_capacity == 32
-    for slots in ([1], [5], [1, 5], [1, 3, 5]):
+    for slots in ([0], [15], [1, 5], [1, 3, 5], list(range(16))):
         design = sparse_design(config, slots, 32)
         design["sensor_active"][0] = 1
         design["sensor_segment"][0] = slots[-1]
@@ -92,8 +92,38 @@ def test_variable_soft_count_sparse_slots_and_larger_tendon_capacity():
     design["soft_material_damping"][1] = 1000
     with pytest.raises(ValueError, match="unused"):
         decode(design, config)
-    larger = Config(morphology=MorphologyConfig(soft_modules=6, tendon_capacity=64))
+    larger = Config(morphology=MorphologyConfig(max_segments=24, tendon_capacity=64))
     assert len(decode(sparse_design(larger, [1, 11], 64), larger).design.tendons) == 64
+
+
+def test_shared_segment_capacity_allows_any_soft_rigid_order():
+    config = Config()
+    assert config.morphology.max_segments == 16
+    design = sparse_design(config, list(range(16)))
+    # Two consecutive proximal rigid links, then soft/rigid links in either parity.
+    rigid = [0, 1, 4, 5, 9, 10, 11, 15]
+    design["segment_kind"][rigid] = 2
+    design["soft_young_modulus"][rigid] = 0
+    design["soft_material_damping"][rigid] = 0
+    design["tendon_start_boundary"][0] = 2
+    design["tendon_end_boundary"][0] = 3
+    decoded = decode(design, config)
+    assert len(decoded.design.segments) == 16
+    assert sum(s.rigid for s in decoded.design.segments) == 8
+    design["segment_kind"][:] = 2
+    design["soft_young_modulus"][:] = design["soft_material_damping"][:] = 0
+    with pytest.raises(ValueError, match="at least one soft"):
+        decode(design, config)
+    with pytest.raises(ValueError, match="max_segments"):
+        base_embodiment(config, num_segments=17)
+    # The cap controls segment arrays and observation padding, not a soft/rigid quota.
+    from envs.continuum_manipulation.observations import observation_space
+
+    assert design["segment_kind"].shape == (16,)
+    assert observation_space(config)["q_soft"].shape == (16, 18)
+    larger = Config(morphology=MorphologyConfig(max_segments=24))
+    assert len(decode(base_embodiment(larger, num_segments=24), larger).design.segments) == 24
+    assert observation_space(larger)["q_soft"].shape == (24, 18)
 
 
 def test_minimum_tendon_path_length_includes_transverse_motion_and_whole_span():
@@ -129,14 +159,16 @@ def test_minimum_tendon_path_length_includes_transverse_motion_and_whole_span():
 
 def test_sampler_varies_counts_and_damping_and_meets_minimum_paths():
     config = Config(observation=ObservationConfig(mode="pose_sensors"))
-    counts, tendons, damping = set(), set(), set()
+    counts, soft_counts, tendons, damping = set(), set(), set(), set()
     for seed in range(100):
         design = sample_valid_embodiment(config, seed)
         decoded = decode(design, config)
-        counts.add(sum(not s.rigid for s in decoded.design.segments))
+        counts.add(len(decoded.design.segments))
+        soft_counts.add(sum(not s.rigid for s in decoded.design.segments))
         tendons.add(len(decoded.design.tendons))
         damping.update(s.material_damping for s in decoded.design.segments if not s.rigid)
-    assert counts == {1, 2, 3}
+    assert counts == set(range(1, 17))
+    assert min(soft_counts) == 1 and max(soft_counts) > 3
     assert max(tendons) == 32 and min(tendons) == 1
     assert len(damping) > 100
 
@@ -157,12 +189,12 @@ def test_material_damping_changes_physical_damping_without_changing_mass_or_elas
 
     from envs.continuum_manipulation.compiler import make_robot
 
-    config = Config(morphology=MorphologyConfig(soft_modules=1))
+    config = Config(morphology=MorphologyConfig(max_segments=1))
     robots = []
     keys = []
     for damping in (0, 1000, 2000):
         design = base_embodiment(config)
-        design["soft_material_damping"][1] = damping
+        design["soft_material_damping"][0] = damping
         decoded = decode(design, config)
         keys.append(decoded.key)
         robots.append(make_robot(decoded.design))
@@ -188,26 +220,37 @@ def test_public_heterogeneous_batch_varies_soft_count_and_resets_one_lane():
     try:
         designs = [
             sparse_design(config, slots, count)
-            for slots, count in (([5], 1), ([1, 5], 4), ([1, 3, 5], 32))
+            for slots, count in (([15], 1), ([0, 7], 4), (list(range(16)), 32))
         ]
+        designs[2]["segment_length"][:] = 0.03
+        designs[2]["connection_kind"][1:] = 1
         obs, rejected, _ = env.reset(seed=1, embodiment=designs)
         assert not rejected.any()
         assert env.backend.gvs.instance_count == 3
-        np.testing.assert_array_equal(np.diff(env.backend.q_offsets), [18, 36, 54])
+        np.testing.assert_array_equal(np.diff(env.backend.q_offsets), [18, 36, 303])
         np.testing.assert_array_equal(np.diff(env.backend.u_offsets), [1, 4, 32])
-        np.testing.assert_array_equal(obs["soft_mask"].sum(axis=(1, 2)), [18, 36, 54])
+        np.testing.assert_array_equal(obs["soft_mask"].sum(axis=(1, 2)), [18, 36, 288])
+        np.testing.assert_array_equal(obs["joint_mask"].sum(axis=1), [0, 0, 15])
         commands = np.zeros((3, 39))
         commands[:, :32] = 0.05
         before, _, _, _, info = env.step(commands)
         assert not info["numerical_error"].any()
         np.testing.assert_allclose(env.backend.control.gvs.u.numpy(), 0.05)
-        changed = sparse_design(config, [1, 3])
-        changed["soft_material_damping"][[1, 3]] = [0, 2000]
+        changed = sparse_design(config, [2, 3])
+        changed["soft_material_damping"][[2, 3]] = [0, 2000]
+        for slot in (0, 1, 4):
+            changed["segment_kind"][slot] = 2
+            changed["segment_length"][slot] = 0.01
+            changed["segment_radius_start"][slot] = 0.01
+            changed["segment_radius_end"][slot] = 0.01
+            changed["section_aspect_ratio"][slot] = 1
+        changed["tendon_start_boundary"][0] = 2
+        changed["tendon_end_boundary"][0] = 3
         obs, rejected, _ = env.reset(
             options={"reset_mask": np.array([True, False, False])}, embodiment=[changed, None, None]
         )
         assert not rejected.any()
-        np.testing.assert_array_equal(np.diff(env.backend.q_offsets), [36, 36, 54])
+        np.testing.assert_array_equal(np.diff(env.backend.q_offsets), [36, 36, 303])
         for key in obs:
             np.testing.assert_array_equal(obs[key][1:], before[key][1:])
         _, _, _, _, info = env.step(commands)

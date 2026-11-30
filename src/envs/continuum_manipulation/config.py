@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field
 
 @dataclass(frozen=True)
 class MorphologyConfig:
-    soft_modules: int = 3  # Maximum; each design may activate 1..soft_modules.
+    max_segments: int = 16  # Shared capacity for soft and rigid GVS segments.
     tendon_capacity: int = 32
     sensor_capacity: int = 8
     max_length: float | None = None
@@ -27,10 +27,6 @@ class MorphologyConfig:
     joint_stiffness: float = 0.02
     joint_damping: float = 0.002
     min_tendon_reference_length: float = 0.01
-
-    @property
-    def slots(self):
-        return 2 * self.soft_modules + 1
 
 
 @dataclass(frozen=True)
@@ -114,7 +110,7 @@ class Config:
     scene: SceneConfig = field(default_factory=SceneConfig)
     physics: PhysicsConfig = field(default_factory=PhysicsConfig)
     objective: ObjectiveConfig = field(default_factory=ObjectiveConfig)
-    version: str = "development-4"
+    version: str = "development-5"
 
     def __post_init__(self):
         m, p, o, t, s = (
@@ -156,7 +152,7 @@ class Config:
             isinstance(v, bool) or not isinstance(v, int) or v < low
             for v, low in (
                 (s.object_faces, 0),
-                (m.soft_modules, 1),
+                (m.max_segments, 1),
                 (m.tendon_capacity, 1),
                 (m.sensor_capacity, 0),
                 (p.gauss_points, 5),
