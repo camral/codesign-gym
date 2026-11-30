@@ -17,6 +17,9 @@ class Segment:
     section: str = "circular"
     aspect_ratio: float = 1.0  # material z half extent / material y half extent
     material_damping: float | None = None  # Pa s; None uses the compiler's material default.
+    density: float | None = None  # kg/m³; None uses the compiler's material default.
+    joint_stiffness: float | None = None  # N m/rad, for the proximal passive joint.
+    joint_damping: float | None = None  # N m s/rad, for the proximal passive joint.
 
     def contains(self, point, radius):
         y, z = point[0] / radius, point[1] / (radius * self.aspect_ratio)
@@ -67,6 +70,13 @@ class Design:
         if self.segments[0].connection != "fixed":
             raise ValueError("the root mount must be fixed")
         for s in self.segments:
+            if s.density is not None and (not math.isfinite(s.density) or s.density <= 0):
+                raise ValueError("segment density must be finite and positive")
+            for value in (s.joint_stiffness, s.joint_damping):
+                if value is not None and (not math.isfinite(value) or value < 0):
+                    raise ValueError("joint stiffness and damping must be finite and nonnegative")
+                if s.connection == "fixed" and value not in (None, 0):
+                    raise ValueError("fixed connections must have zero joint stiffness and damping")
             if s.material_damping is not None and (
                 not math.isfinite(s.material_damping) or s.material_damping < 0
             ):

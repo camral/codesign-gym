@@ -17,7 +17,7 @@ def test_shell_configuration():
         replace(shell, object_density=0),
         replace(shell, object_shell_spacing=0.002),
         replace(shell, object_kind="cylinder"),
-        SceneConfig(object_mass=None),
+        SceneConfig(object_mass=None, object_shell_thickness=None),
     ):
         with pytest.raises(ValueError):
             Config(scene=scene)

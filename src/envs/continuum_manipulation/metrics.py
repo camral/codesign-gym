@@ -39,11 +39,12 @@ class Metrics:
 
 def material_metrics(design, density):
     volumes = np.array([s.volume for s in design.segments])
+    densities = np.array([density if s.density is None else s.density for s in design.segments])
     rigid = np.array([s.rigid for s in design.segments])
     return {
         "soft_volume": float(volumes[~rigid].sum()),
         "rigid_volume": float(volumes[rigid].sum()),
-        "backbone_mass": float(volumes.sum() * density),
+        "backbone_mass": float(volumes @ densities),
         "tendon_count": len(design.tendons),
         "rigid_segment_count": int(rigid.sum()),
         "passive_joint_count": sum(s.connection != "fixed" for s in design.segments),

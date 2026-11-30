@@ -70,7 +70,13 @@ def test_mixed_sections_and_cached_coordinate_maps():
 
     c = Config(
         morphology=MorphologyConfig(max_segments=2),
-        scene=SceneConfig(object_kind="cylinder", settle_time=0),
+        scene=SceneConfig(
+            object_kind="cylinder",
+            object_height=0.12,
+            object_mass=0.05,
+            object_shell_thickness=None,
+            settle_time=0,
+        ),
     )
     designs = []
     for kind in range(3):
@@ -80,6 +86,8 @@ def test_mixed_sections_and_cached_coordinate_maps():
         if kind:
             e["connection_kind"][1] = 1
             e["connection_axis"][1] = kind - 1
+            e["joint_stiffness"][1] = c.morphology.joint_stiffness
+            e["joint_damping"][1] = c.morphology.joint_damping
         designs.append(decode(e, c))
     batch = ManipulationBatch(designs, c, os.environ.get("CONTINUUM_TEST_DEVICE", "cpu"))
     shape_types = batch.model.shape_type.numpy()

@@ -17,7 +17,10 @@ SEGMENT_FIELDS = (
     "section_aspect_ratio",
     "connection_kind",
     "connection_axis",
+    "joint_stiffness",
+    "joint_damping",
     "segment_length",
+    "segment_density",
     "segment_radius_start",
     "segment_radius_end",
     "soft_young_modulus",
@@ -62,6 +65,9 @@ def embodiment_space(config: Config):
             "section_aspect_ratio": floats(upper_bound(m.max_aspect_ratio), (s,)),
             "connection_kind": ints(1, (s,)),
             "connection_axis": ints(2, (s,)),
+            "joint_stiffness": floats(np.inf, (s,)),
+            "joint_damping": floats(np.inf, (s,)),
+            "segment_density": floats(np.inf, (s,)),
             "segment_length": floats(
                 max(upper_bound(m.max_soft_length), upper_bound(m.max_rigid_length)), (s,)
             ),
@@ -100,6 +106,7 @@ def base_embodiment(config: Config, *, num_segments: int | None = None):
         raise ValueError("section bounds cannot accommodate the base design")
     for s in range(count):
         e["segment_kind"][s] = 1
+        e["segment_density"][s] = m.density
         e["section_kind"][s] = 0 if aspect == 1 else 2
         e["section_aspect_ratio"][s] = aspect
         e["segment_length"][s] = min(
@@ -190,6 +197,9 @@ def decode(value, config: Config) -> Decoded:
         ):
             raise ValueError("invalid modulus for segment kind")
         damping = float(e["soft_material_damping"][slot])
+        density = float(e["segment_density"][slot])
+        if density <= 0:
+            raise ValueError("active segment density must be positive")
         if kind == 2 and damping != 0:
             raise ValueError("rigid segment material damping must be zero")
         section = ("circular", "rectangular", "elliptical")[int(e["section_kind"][slot])]
@@ -206,8 +216,12 @@ def decode(value, config: Config) -> Decoded:
             raise ValueError("secondary section dimension outside physical bounds")
         connection = int(e["connection_kind"][slot])
         axis = int(e["connection_axis"][slot])
+        joint_stiffness = float(e["joint_stiffness"][slot])
+        joint_damping = float(e["joint_damping"][slot])
         if (not segments and connection) or (not connection and axis):
             raise ValueError("root/fixed connection must use canonical fixed fields")
+        if not connection and (joint_stiffness != 0 or joint_damping != 0):
+            raise ValueError("fixed connections must have zero joint stiffness and damping")
         segments.append(
             Segment(
                 length,
@@ -219,6 +233,9 @@ def decode(value, config: Config) -> Decoded:
                 section,
                 aspect,
                 damping,
+                density,
+                joint_stiffness,
+                joint_damping,
             )
         )
     total = sum(s.length for s in segments)
@@ -310,6 +327,7 @@ def sample_valid_embodiment(config: Config, rng=None):
         for key, value in template.items():
             e[key][slot] = value
         e["segment_kind"][slot] = kind
+        e["segment_density"][slot] = m.density * np.exp(rng.uniform(np.log(0.5), np.log(2.0)))
         if kind == 1:
             low = max(min(0.05, upper_bound(m.max_soft_length)), m.min_tendon_reference_length)
             high = min(max(0.10, low), upper_bound(m.max_soft_length))
@@ -347,6 +365,8 @@ def sample_valid_embodiment(config: Config, rng=None):
     for slot in active[1:]:
         if rng.random() < 0.25:
             e["connection_kind"][slot], e["connection_axis"][slot] = 1, rng.integers(3)
+            e["joint_stiffness"][slot] = rng.uniform(0, 2 * m.joint_stiffness)
+            e["joint_damping"][slot] = rng.uniform(0, 2 * m.joint_damping)
     if m.max_length is not None and e["segment_length"].sum() > m.max_length:
         # Preserve the minimum path length of local soft-segment tendons.
         floors = np.zeros(m.max_segments)

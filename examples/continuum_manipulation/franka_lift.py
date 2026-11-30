@@ -552,7 +552,7 @@ def main():
             ),
             object_pose=(0.54, 0.0, 0.0),
             object_height=args.object_height,
-            object_mass=None if args.shell_thickness is not None else c.scene.object_mass,
+            object_mass=None if args.shell_thickness is not None else 0.05,
             object_shell_thickness=args.shell_thickness,
             object_density=args.material_density,
             object_shell_spacing=args.shell_spacing,

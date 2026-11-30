@@ -28,7 +28,13 @@ from envs.continuum_manipulation.tasks import TaskState
 def small_config(**kwargs):
     return Config(
         morphology=MorphologyConfig(max_segments=1, tendon_capacity=4),
-        scene=SceneConfig(object_kind="cylinder", settle_time=0.01),
+        scene=SceneConfig(
+            object_kind="cylinder",
+            object_height=0.12,
+            object_mass=0.05,
+            object_shell_thickness=None,
+            settle_time=0.01,
+        ),
         task=TaskConfig(horizon=0.04),
         **kwargs,
     )
@@ -223,11 +229,14 @@ def test_joint_boundary_sensors_and_tendon_virtual_work():
     c = replace(c, morphology=replace(c.morphology, max_segments=2))
     e = base_embodiment(c, num_segments=1)
     e["segment_kind"][1] = 2
+    e["segment_density"][1] = c.morphology.density
     e["section_aspect_ratio"][1] = 1
     e["segment_length"][1] = 0.03
     e["segment_radius_start"][1] = e["segment_radius_end"][1] = 0.01
     e["connection_kind"][1] = 1
     e["connection_axis"][1] = 1
+    e["joint_stiffness"][1] = c.morphology.joint_stiffness
+    e["joint_damping"][1] = c.morphology.joint_damping
     e["sensor_active"][:] = 0
     e["sensor_segment"][:] = 0
     e["sensor_fraction"][:] = 0
@@ -430,6 +439,10 @@ def test_public_presets_and_single_adapter():
             )
             assert env.config.task.kind == ("pick_place" if task == "PickPlace" else "lift")
             assert env.config.task.varied_start == (task != "LiftFixed")
+            assert env.config.scene.object_height == 0.19
+            assert env.config.scene.object_mass is None
+            assert env.config.scene.object_shell_thickness == 0.002
+            assert env.config.scene.object_density == 1220
             env.close()
     pytest.importorskip("newton_cosserat")
     env, design = codesign_gym.make(

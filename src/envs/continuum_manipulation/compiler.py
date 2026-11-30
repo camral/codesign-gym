@@ -41,9 +41,9 @@ def make_robot(
 ):
     """Compile six-strain, degree-two soft segments and undeformable inserts.
 
-    Material parameters are feasibility defaults: density 1000 kg/m³,
-    Poisson ratio 0.45, damping 1000 Pa s, and passive hinge stiffness/damping
-    0.02 N m/rad and 0.002 N m s/rad. Hinges rotate under passive elastic and damping torques.
+    Segment density, viscosity, and hinge coefficients override material defaults.
+    Gym designs specify them explicitly; low-level fixtures may use the defaults
+    in MorphologyConfig. Poisson ratio remains a shared configuration parameter.
     """
     design.validate()
     if isinstance(gauss_points, bool) or not isinstance(gauss_points, int) or gauss_points < 5:
@@ -60,8 +60,16 @@ def make_robot(
                 if s.connection == "fixed"
                 else JointSpec.revolute(
                     axis=s.connection[-1],
-                    stiffness=[[material.joint_stiffness]],
-                    damping=[[material.joint_damping]],
+                    stiffness=[
+                        [
+                            material.joint_stiffness
+                            if s.joint_stiffness is None
+                            else s.joint_stiffness
+                        ]
+                    ],
+                    damping=[
+                        [material.joint_damping if s.joint_damping is None else s.joint_damping]
+                    ],
                 )
             ),
             basis=StrainBasisSpec(
@@ -105,7 +113,7 @@ def make_link(segment, material):
     s = segment
     common = dict(
         length=s.length,
-        density=material.density,
+        density=material.density if s.density is None else s.density,
         young_modulus=s.young_modulus,
         shear_modulus=s.young_modulus / (2 * (1 + material.poisson_ratio)),
         material_damping_coefficient=(

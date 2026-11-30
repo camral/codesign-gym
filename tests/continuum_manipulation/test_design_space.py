@@ -47,6 +47,7 @@ def test_geometry_has_no_default_upper_caps_and_explicit_bounds_still_work():
     design["section_aspect_ratio"][1] = 10
     # Long rigid section and very elongated soft section are structurally valid.
     design["segment_kind"][2] = 2
+    design["segment_density"][2] = config.morphology.density
     design["segment_length"][2] = 1.0
     design["segment_radius_start"][2] = design["segment_radius_end"][2] = 0.1
     design["section_aspect_ratio"][2] = 1
@@ -213,7 +214,15 @@ def test_public_heterogeneous_batch_varies_soft_count_and_resets_one_lane():
     pytest.importorskip("newton_cosserat")
     from envs.continuum_manipulation.vector_env import ContinuumManipulationVectorEnv
 
-    config = Config(scene=SceneConfig(object_kind="cylinder", settle_time=0))
+    config = Config(
+        scene=SceneConfig(
+            object_kind="cylinder",
+            object_height=0.12,
+            object_mass=0.05,
+            object_shell_thickness=None,
+            settle_time=0,
+        )
+    )
     env = ContinuumManipulationVectorEnv(
         config, num_envs=3, device=os.environ.get("CONTINUUM_TEST_DEVICE", "cpu")
     )
@@ -224,6 +233,8 @@ def test_public_heterogeneous_batch_varies_soft_count_and_resets_one_lane():
         ]
         designs[2]["segment_length"][:] = 0.03
         designs[2]["connection_kind"][1:] = 1
+        designs[2]["joint_stiffness"][1:] = config.morphology.joint_stiffness
+        designs[2]["joint_damping"][1:] = config.morphology.joint_damping
         obs, rejected, _ = env.reset(seed=1, embodiment=designs)
         assert not rejected.any()
         assert env.backend.gvs.instance_count == 3
@@ -240,6 +251,7 @@ def test_public_heterogeneous_batch_varies_soft_count_and_resets_one_lane():
         changed["soft_material_damping"][[2, 3]] = [0, 2000]
         for slot in (0, 1, 4):
             changed["segment_kind"][slot] = 2
+            changed["segment_density"][slot] = config.morphology.density
             changed["segment_length"][slot] = 0.01
             changed["segment_radius_start"][slot] = 0.01
             changed["segment_radius_end"][slot] = 0.01

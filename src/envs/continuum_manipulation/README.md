@@ -44,10 +44,13 @@ radians, with three-component sampling half widths. Pick-and-place samples goal
 yaw independently from object yaw. Goal position and lift height refer to the
 object's center of mass; observed object pose refers to its body origin.
 
-For a hollow TPU bunny, set `object_height=0.19`, `object_mass=None`,
-`object_shell_thickness=0.002`, and `object_density=1220.0` in `SceneConfig`.
+All registered presets default to a **19 cm hollow TPU bunny with a 2 mm wall**:
+`object_height=0.19`, `object_mass=None`, `object_shell_thickness=0.002`, and
+`object_density=1220.0` in `SceneConfig`.
 Mass, center of mass, and inertia follow the shell geometry. The object uses
-rigid-body dynamics; TPU deformation is not simulated.
+rigid-body dynamics; TPU deformation is not simulated. For a solid object or
+analytic cylinder, explicitly set `object_shell_thickness=None` and its positive
+`object_mass`.
 
 ## Design and control
 
@@ -77,15 +80,24 @@ The embodiment dictionary controls:
 - Soft/rigid segment counts, segment lengths, taper, soft stiffness, and rigid inserts.
 - `soft_material_damping`: independently optimized nonnegative finite viscosity
   per soft segment, in Pa s. Zero in rigid and unused slots. The base design uses
-  `MorphologyConfig.material_damping` (1000 Pa s); passive joint damping remains
-  a separate fixed configuration parameter.
+  `MorphologyConfig.material_damping` (1000 Pa s).
+- `segment_density`: independently optimized finite, positive density per active
+  soft or rigid link, in kg/m³. It determines link mass and inertia in both the
+  source dynamics and reported mass. The base design uses 1000 kg/m³.
+- `joint_stiffness` and `joint_damping`: independently optimized finite,
+  nonnegative coefficients per passive hinge, in N m/rad and N m s/rad. Both
+  must be zero at fixed connections and unused slots. Zero permits a free hinge;
+  tendons still cannot cross it.
 - `section_kind`: circular (0), rectangular (1), or elliptical (2).
 - `segment_radius_start/end`: material-y radius, semiaxis, or half-height.
   `section_aspect_ratio` gives the material-z half extent divided by that value,
   constant along each segment. Circular sections use ratio 1. Dimensions are in metres.
 - Tendon count, boundary anchors, and explicit linear routes inside the section.
   Routes may cross fixed connections and end or begin at passive hinges.
-- Sensor count and material locations in the `Sensors` presets.
+- Sensor count and material locations in the `Sensors` presets. The default
+  capacity is **128**, configurable through `MorphologyConfig.sensor_capacity`;
+  the base design only activates one sensor per soft link. Capacity controls
+  padding; only installed sensors are evaluated.
 
 Inactive fields use zero. Use `sample_valid_embodiment` to generate valid designs;
 independent dictionary sampling can violate coupled geometry constraints.
@@ -110,10 +122,22 @@ action/observation sizes, while Newton Cosserat packs the active actuators.
 The sampler draws from finite proposal ranges (typically 5–10 cm soft segments,
 1–4 cm rigid inserts, aspect ratios 0.75–1.25, and damping 0–2000 Pa s) and varies
 total segment count, soft/rigid composition, and tendon count. These proposal
-ranges do not restrict submitted designs. Its local tendon construction can fail for custom bounds that require
+ranges do not restrict submitted designs. Link densities are proposed between
+0.5 and 2 times the configured base density; hinge coefficients between zero
+and twice their configured starting values (0.02 N m/rad and 0.002 N m s/rad).
+Density, Young's modulus, and damping vary independently in this idealized
+material model; a measured material catalog may restrict their combinations.
+The sampler's local tendon construction can fail for custom bounds that require
 tendons to span multiple segments; it reports an error rather than changing those
 bounds. Structural acceptance does not establish numerical stability or the
 validity of a rod approximation for every geometry.
+
+The `development-6` schema adds `segment_density`, `joint_stiffness`, and
+`joint_damping`. To migrate a saved design, copy its previous configured density
+to active segment slots, and its previous hinge coefficients to revolute
+connection slots; use zero elsewhere. Sensor capacity now defaults to 128;
+retain the old capacity for an existing policy or pad all sensor fields and
+adapt its input shape. These new design fields participate in model cache keys.
 
 The `development-5` schema replaces `soft_modules` with `max_segments` and removes
 the alternating slot layout. To retain the array shapes and slot indices of an
@@ -174,6 +198,20 @@ failures receive `failure_score`. Training adds progress rewards. See `Objective
 for weights. Contact uses discrete points, Hunt–Crossley normal response, and
 separable friction. Deterministic point-contact ordering is enabled by default
 and recorded in the physics manifest.
+
+`PhysicsConfig.collision_spacing=0.015` sets a maximum reference interval
+length for collision proxies, with at least two proxies per segment. Circular
+links use capsules spanning these intervals; rectangular and elliptical links
+use the corresponding box/cylinder proxies. It is independent of the 17-point
+GVS integration quadrature. There are no 15 mm gaps between isolated samples.
+However, each proxy is locally straight with a sampled cross section, so tight
+bends, taper, and thin links may need smaller intervals. For scale, the endpoint
+normal deviation of a midpoint tangent from a circular arc of radius 20 mm is
+about 1.39 mm over a 15 mm interval, versus 0.16 mm over 5 mm. This is a geometric
+illustration, not a contact-convergence result. The current 15 mm default has
+not been validated across the unrestricted design space. A dynamic refinement
+study must also hold the physical self-collision exclusion window constant:
+the current automatic window depends on spacing and section size.
 
 ## Run the lift controller
 

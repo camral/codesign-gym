@@ -11,7 +11,7 @@ from dataclasses import asdict, dataclass, field
 class MorphologyConfig:
     max_segments: int = 16  # Shared capacity for soft and rigid GVS segments.
     tendon_capacity: int = 32
-    sensor_capacity: int = 8
+    sensor_capacity: int = 128
     max_length: float | None = None
     max_soft_length: float | None = None
     max_rigid_length: float | None = None
@@ -21,11 +21,11 @@ class MorphologyConfig:
     max_aspect_ratio: float | None = None
     min_modulus: float = 1e5
     max_modulus: float = 5e6
-    density: float = 1000.0
+    density: float = 1000.0  # Base-design / low-level compiler default, kg/m³.
     poisson_ratio: float = 0.45
     material_damping: float = 1000.0  # Base design / low-level compiler default, Pa s.
-    joint_stiffness: float = 0.02
-    joint_damping: float = 0.002
+    joint_stiffness: float = 0.02  # Starting value for sampled passive joints, N m/rad.
+    joint_damping: float = 0.002  # Starting value for sampled passive joints, N m s/rad.
     min_tendon_reference_length: float = 0.01
 
 
@@ -65,9 +65,9 @@ class TaskConfig:
 class SceneConfig:
     object_kind: str = "bunny"
     object_faces: int = 1000
-    object_height: float = 0.12
-    object_mass: float | None = 0.05  # kg; None when derived from a shell
-    object_shell_thickness: float | None = None  # inward wall thickness in metres
+    object_height: float = 0.19
+    object_mass: float | None = None  # kg; None when derived from a shell
+    object_shell_thickness: float | None = 0.002  # inward wall thickness in metres
     object_density: float = 1220.0  # kg/m³; TPU 95A assumption for shell mode
     object_shell_spacing: float = 0.000125  # mass-property integration only
     object_pose: tuple[float, float, float] = (0.24, 0.0, 0.0)  # x, y (m), yaw (rad)
@@ -110,7 +110,7 @@ class Config:
     scene: SceneConfig = field(default_factory=SceneConfig)
     physics: PhysicsConfig = field(default_factory=PhysicsConfig)
     objective: ObjectiveConfig = field(default_factory=ObjectiveConfig)
-    version: str = "development-5"
+    version: str = "development-6"
 
     def __post_init__(self):
         m, p, o, t, s = (
