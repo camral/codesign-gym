@@ -32,7 +32,7 @@ The API aims to be a minimal co-design extension of Gymnasium for the ML communi
 
 | Material | Contributors |
 |---|---|
-| Notebooks in `notebooks/` | Yordan Tsvetkov<sup>1</sup>, Ruth Lu |
+| Notebooks in `notebooks/` | Yordan Tsvetkov<sup>1</sup>, Ruth Lu<sup>1</sup> |
 
 ## Third-party code
 
