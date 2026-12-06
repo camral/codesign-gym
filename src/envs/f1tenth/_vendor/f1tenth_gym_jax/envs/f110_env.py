@@ -225,7 +225,7 @@ class F110Env(MultiAgentEnv):
         sp_winding_vec = sp - self.winding_point
         self.winding_direction = jnp.sign(
             jnp.arctan2(
-                jnp.cross(fp_winding_vec, sp_winding_vec),
+                fp_winding_vec[0] * sp_winding_vec[1] - fp_winding_vec[1] * sp_winding_vec[0],  # codesign-gym: 2D cross (JAX 0.12)
                 jnp.dot(fp_winding_vec, sp_winding_vec),
             )
         )
@@ -441,7 +441,8 @@ class F110Env(MultiAgentEnv):
         # corrected by racing direction
         winding_angles = (
             jnp.arctan2(
-                jnp.cross(state.prev_winding_vector, winding_vector),
+                state.prev_winding_vector[..., 0] * winding_vector[..., 1]  # codesign-gym: 2D cross (JAX 0.12)
+                - state.prev_winding_vector[..., 1] * winding_vector[..., 0],
                 jnp.einsum("ij,ij->i", state.prev_winding_vector, winding_vector),
             )
             * self.winding_direction

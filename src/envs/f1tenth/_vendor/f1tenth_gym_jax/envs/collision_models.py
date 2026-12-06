@@ -96,7 +96,8 @@ def collision_map(vertices, pixel_centers):
     """
     edges = jnp.roll(vertices, -1, axis=1) - vertices
     point_vecs = pixel_centers[:, None, None, :] - vertices[None, :, :, :]
-    cross_prods = jnp.cross(edges[None, :, :, :], point_vecs, axis=-1)
+    # codesign-gym: 2D cross product written out (jnp.cross dropped 2D vectors in JAX 0.12)
+    cross_prods = edges[None, :, :, 0] * point_vecs[..., 1] - edges[None, :, :, 1] * point_vecs[..., 0]
     inside_each = (cross_prods >= 0.0).astype(jnp.float32)
     num_inside = jnp.sum(inside_each, axis=-1)
     collisions = jnp.any(num_inside == 4, axis=0)

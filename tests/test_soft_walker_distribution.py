@@ -119,4 +119,4 @@ def test_wheel_dependency_metadata_is_parseable_and_preserves_required_backends(
     }
     assert {"jax", "warp-lang", "numpy", "gymnasium", "pillow"} <= core.keys()
     assert "10.0.1" not in core["pillow"].specifier
-    assert metadata["Requires-Python"] == ">=3.11"
+    assert metadata["Requires-Python"] == ">=3.12"

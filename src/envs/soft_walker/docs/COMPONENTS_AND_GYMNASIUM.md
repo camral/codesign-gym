@@ -192,7 +192,7 @@ values belong to reset; controller commands belong to step or a pure rollout.
 
 ## Install and run a small CPU example
 
-Use Python 3.11 or later. From the repository root, in a fresh environment:
+Use Python 3.12 or later. From the repository root, in a fresh environment:
 
 ```sh
 python -m pip install -e '.[dev]'

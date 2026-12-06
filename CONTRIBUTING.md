@@ -4,7 +4,7 @@ Thanks for helping. This page covers setup, tests, style and how to send a chang
 
 ## 1. Set up
 
-Use Python 3.11 or newer. Pick one of the two options.
+Use Python 3.12 or newer. Pick one of the two options.
 
 With `uv` (recommended):
 

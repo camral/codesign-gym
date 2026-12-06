@@ -85,6 +85,8 @@ says so). The design is drawn from the env's own state, so a new design shows in
 
 Scales, proportions and colours are display-only; each environment's README lists them.
 
+It needs the `render3d` extra. Without it, or without an offscreen Vulkan/OpenGL context, it warns once and returns the 2D frames.
+
 ```python
 from codesign_gym import make  # notest
 

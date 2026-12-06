@@ -138,7 +138,7 @@ entry points below for this release.
 
 ## Install the simulator
 
-The simulator is part of the codesign-gym base install (Python 3.11 or later).
+The simulator installs with codesign-gym's `softwalker` extra (Python 3.12 or later).
 From the codesign-gym repository root:
 
 ```bash

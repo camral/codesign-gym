@@ -29,9 +29,7 @@ uv pip install --no-sources -e '.[all]'   # every environment (--no-sources: see
 # or only the families you need, e.g.: uv pip install -e '.[lq,racing]'
 ```
 
-`pip install codesign-gym` alone installs only the core API. Each environment family is an extra; see [Additional Install Steps](#additional-install-steps).
-
-The base install uses MuJoCo 4.0.1 and a pinned Newton development revision.
+Without extras (`pip install -e .`, or `pip install git+https://github.com/camral/codesign-gym`) you get only the core API. Each environment family is an extra; see [Additional Install Steps](#additional-install-steps). The MuJoCo-based extras use MuJoCo 4.0.1, and `softwalker` pins a Newton development revision.
 
 ⚠️ **We recommend `uv`.** Conda works for the base install with `pip` inside the Conda environment (see [CONTRIBUTING.md](CONTRIBUTING.md)), but some optional installs may not.
 
@@ -63,7 +61,7 @@ The full documentation is in [`docs/`](docs/index.md), and online at [codesign-g
 | [Ball Catcher](src/envs/ball_catcher/README.md) | `BallCatcher-Pitch`, `-Arc`, `-Fielding`, `-Overhead`, `-Spread`, `-OverheadPerturb`, `-OverheadPerturbSpread` | Arm link geometry | Catch a thrown ball |
 | [Solar Panel Cleaner](src/envs/panel_cleaner/README.md) | `SolarCleaner-Reach`, `-Stability`, `-Traverse` | Leg and arm link geometry | Walk to panels and clean them |
 | [Truck Unloading Line](src/envs/truck_unload/README.md) | `TruckUnload-Single`, `-Multi` | Column and arm lengths of each robot | Unload and stack boxes |
-| [Grasping Small Objects](src/envs/nerograsp/README.md) | `NeroGrasp-<Object>` (13 ids) | Fingertip meshes | Grasp and lift small objects |
+| [Grasping Small Objects](src/envs/nerograsp/README.md) | `NeroGrasp-<Object>` (13 ids), `NeroGrasp-Tools-Carabiner`, `-WireCutters` | Fingertip meshes | Grasp and lift small objects |
 | [Shape-shifting Hand: Rotate](src/envs/rotate_in_hand/README.md) | `RotateInHand-Cube` | Pad heights, finger spacing and width | Turn an object to goal angles |
 | [Shape-shifting Hand: Pick Up](src/envs/hand_pick_up/README.md) | `HandPickUp-Cube`, `-Hammer`, `-SmallHammer` | Pad heights, finger spacing and width | Lift and turn an object |
 | [Soft Walker](src/envs/soft_walker/ENVIRONMENT.md) | `SoftWalker-<Model>[Stairs\|Gaps]` (15 ids) | Material and actuation of each cell | Walk forward |
@@ -132,10 +130,10 @@ Options for `make` and `make_vec`:
 
 | Option | Use |
 |---|---|
-| `device="cpu"`, `"cuda"`, `"cuda:N"` | MuJoCo environments. The default is CUDA if available, else CPU. |
-| `render_mode="rgb_array"` | `render()` returns an image (`make`) or one image for each copy (`make_vec`). MuJoCo, Racing, Warehouse and Soft Walker also accept `render(env_idx=i)` for one copy. |
+| `device="cpu"`, `"cuda"`, `"cuda:N"` | MuJoCo environments and Soft Walker (default: CUDA if available, else CPU); LQ Structure and Wireless Network (default: CPU). |
+| `render_mode="rgb_array"` | `render()` returns an image (`make`) or one image for each copy (`make_vec`). Every environment except Microgrid also accepts `render(env_idx=i)` for one copy. |
 | `render_mode="human"` | Opens a window (needs a display). |
-| `render_mode="filament_3d"` | LQ Structure, Microgrid, Wireless Network, Warehouse, Racing: 3D Filament PBR frames (falls back to `rgb_array` with a warning when no Vulkan/OpenGL context exists). |
+| `render_mode="filament_3d"` | LQ Structure, Microgrid, Wireless Network, Warehouse, Racing: 3D Filament PBR frames (needs the `render3d` extra; falls back to `rgb_array` with a warning without it or when no Vulkan/OpenGL context exists). |
 | `render_mode="html"` | Pokémon only: `render()` returns a battle replay as HTML. |
 | `render_mode="web"` | Racing only: `save_dashboard()` saves a recorded run. |
 | `verbose=True` | Shows backend logs during construction. |
@@ -156,7 +154,7 @@ Pick the extras for the environments you need, e.g. `pip install -e './codesign-
 | `hand` | Shape-shifting Hand (`RotateInHand-*`, `HandPickUp-*`) |
 | `softwalker` | Soft Walker (`SoftWalker-*`) |
 | `pokemon` | Pokémon (`Pokenv-*`); also needs Node.js 22 or later and `codesign-gym-install-showdown` |
-| `render3d` | `render_mode="filament_3d"` (LQ Structure, Microgrid, Wireless Network, Warehouse, Racing) |
+| `render3d` | `render_mode="filament_3d"` (LQ Structure, Microgrid, Wireless Network, Warehouse, Racing). |
 | `dev` | Tests: then run `pytest` |
 | `tutorial` | The notebooks in `notebooks/` |
 | `all` | All of the above |

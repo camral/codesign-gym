@@ -2,9 +2,7 @@
 
 ## Install
 
-⚠️🚫🐍 **Instructions may not work with Conda, so do not use it.**
-
-You need Python 3.11 or later.
+You need Python 3.12 or later. We recommend [uv](https://docs.astral.sh/uv/); Conda works with `pip` inside the Conda environment (see [CONTRIBUTING.md](https://github.com/camral/codesign-gym/blob/main/CONTRIBUTING.md)), but some optional installs may not.
 
 ```bash
 git clone https://github.com/camral/codesign-gym
@@ -25,7 +23,7 @@ pip install -e './codesign-gym[all]'
 | `hand` | Shape-shifting Hand (`RotateInHand-*`, `HandPickUp-*`) |
 | `softwalker` | Soft Walker (`SoftWalker-*`) |
 | `pokemon` | Pokémon (`Pokenv-*`); also needs Node.js 22 or later and `codesign-gym-install-showdown` |
-| `render3d` | `render_mode="filament_3d"` (LQ Structure, Microgrid, Wireless Network, Warehouse, Racing) |
+| `render3d` | `render_mode="filament_3d"` (LQ Structure, Microgrid, Wireless Network, Warehouse, Racing). |
 | `dev` | Tests: then run `pytest` |
 | `tutorial` | The notebooks in `notebooks/` |
 | `all` | All of the above |

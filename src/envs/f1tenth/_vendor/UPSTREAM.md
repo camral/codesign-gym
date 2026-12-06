@@ -14,4 +14,5 @@ The Spielberg map (upstream `maps/Spielberg/`, which its wheel installs as a top
 `../assets/maps/Spielberg/`; the env points the loader at `../assets/maps` through `F1TENTH_GYM_JAX_MAP_DIR`.
 
 Local changes: `f1tenth_gym_jax/envs/f110_env.py` imports `get_scan` from the vendored `jax_pf` (relative import) instead of
-the installed package. Nothing else is modified. Each package's LICENSE is kept beside it.
+the installed package; and the three 2D `jnp.cross` calls (`envs/collision_models.py`, `envs/f110_env.py` x2) are written out as
+`a[0] * b[1] - a[1] * b[0]`, the value JAX used to return, because JAX 0.12 removed 2D `jnp.cross`. Nothing else is modified. Each package's LICENSE is kept beside it.
