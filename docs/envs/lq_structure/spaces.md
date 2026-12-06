@@ -63,3 +63,5 @@ The best possible return is 0 (the chain at rest with no force). All setups add 
 ## Rendering
 
 With `render_mode="rgb_array"`, `render()` returns a tuple of `1280×640` RGB frames (one per copy), and `render(env_idx=i)` draws copy `i` alone. The top panel renders a 2× supersampled mechanical schematic of the chain on a guide rail with roller wheels, parallel springs and dashpots scaled by stiffness `k` and damping `c`, equilibrium ticks, and live horizontal force arrows `u_i`; the bottom panels plot live displacements `q_i(t)` and the quadratic stage cost over the episode.
+
+With `render_mode="filament_3d"`, frames are `1280×720` Filament PBR renders of the chain in 3D: blocks sized by mass, coil springs whose wire and turns follow stiffness, dampers whose bore follows damping, red actuated masses with motor cans, teal sensor masts and amber force arrows. It needs an offscreen Vulkan or OpenGL context; without one it warns once and returns the 2D frames. The display-only scales are listed in the env README.

@@ -14,7 +14,7 @@
 | Episode | 24 one-hour steps (72 in the off-grid ids) |
 | Mid-episode design changes | Yes (training only) |
 | Autoreset | Next step; partial reset supported |
-| Render modes | `rgb_array`, `human` |
+| Render modes | `rgb_array`, `human`, `filament_3d` |
 | Extra install | None |
 | Source | [`src/envs/microgrid`](../../../src/envs/microgrid) |
 

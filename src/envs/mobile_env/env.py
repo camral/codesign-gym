@@ -26,7 +26,7 @@ from .torch_engine import TorchMobileEngine
 class MobileEnvCoDesign(CoDesignEnv):
     """Single mobile-network placement-and-connection co-design environment."""
 
-    metadata = {"render_modes": ["rgb_array", "human"], "supports_transition_embodiment": False}
+    metadata = {"render_modes": ["rgb_array", "human", "filament_3d"], "supports_transition_embodiment": False}
 
     def __init__(
         self,
@@ -54,6 +54,8 @@ class MobileEnvCoDesign(CoDesignEnv):
 
         self.engine = TorchMobileEngine(1, cfg, device=self.device)
         self._renderer: Optional[NetworkRenderer] = NetworkRenderer(cfg) if render_mode is not None else None
+        self._scene3d = None                               # filament_3d scene (render3d.NetworkScene3D), made on first render
+        self._filament_ok: Optional[bool] = None
 
         self._embodiment: emb_mod.EmbType = self.base_embodiment
         self._num_bs = int(self._base_embodiment["num_bs"])
@@ -186,9 +188,23 @@ class MobileEnvCoDesign(CoDesignEnv):
         ]
 
     def render(self):
-        """Render heatmap + spatial priors + live state with co-design HUD."""
+        """Render heatmap + spatial priors + live state with co-design HUD (``filament_3d``: the 3D view of ``render3d.py``, or this
+        2D frame with one RuntimeWarning when no Filament context can be made)."""
         if not self._valid:
             return None
+        if self.render_mode == "filament_3d":
+            if self._filament_ok is None:
+                from core.render3d import filament_available, warn_fallback
+
+                self._filament_ok = filament_available()
+                if not self._filament_ok:
+                    warn_fallback("Network")
+            if self._filament_ok:
+                if self._scene3d is None:
+                    from .render3d import NetworkScene3D
+
+                    self._scene3d = NetworkScene3D(self.cfg)
+                return self._scene3d.render(self.engine, 0)
         if self._renderer is None:
             self._renderer = NetworkRenderer(self.cfg)
         frame = self._renderer.render_lane(self.engine, 0)
@@ -198,6 +214,9 @@ class MobileEnvCoDesign(CoDesignEnv):
         return frame
 
     def close(self):
+        if self._scene3d is not None:
+            self._scene3d.close()
+            self._scene3d = None
         if self._renderer is not None:
             self._renderer.close()
         return None

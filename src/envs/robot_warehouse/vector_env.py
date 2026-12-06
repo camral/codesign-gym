@@ -55,7 +55,7 @@ class RobotWarehouseVectorEnv(CoDesignVecEnv):
 
     # Shelves are fixed for an episode -> no transition-level embodiment changes.
     metadata = {"autoreset_mode": gym.vector.AutoresetMode.NEXT_STEP, "supports_transition_embodiment": False,
-                "supports_partial_reset": True, "render_modes": ["human", "rgb_array"]}
+                "supports_partial_reset": True, "render_modes": ["human", "rgb_array", "filament_3d"]}
 
     def __init__(
         self,
@@ -73,7 +73,8 @@ class RobotWarehouseVectorEnv(CoDesignVecEnv):
         # the requested mode so rgb_array actually yields frames.
         viewer = None
         if render_mode is not None:
-            viewer = RobotWarehouseViewer(self._gen.grid_size, self._gen.goals, "RobotWarehouse", render_mode=render_mode)
+            vmode = "rgb_array" if render_mode == "filament_3d" else render_mode   # filament_3d draws itself; its 2D fallback is rgb_array
+            viewer = RobotWarehouseViewer(self._gen.grid_size, self._gen.goals, "RobotWarehouse", render_mode=vmode)
         self.env = CoDesignRobotWarehouse(generator=self._gen, time_limit=cfg.time_limit, viewer=viewer)
         self.num_agents = int(self.env.num_agents)
         self._feat = int(self.env.num_obs_features)
@@ -107,6 +108,8 @@ class RobotWarehouseVectorEnv(CoDesignVecEnv):
         self._returns = np.zeros(self.num_envs, dtype=np.float32)  # per-episode deliveries (for render)
         self._font_cache: dict[int, Any] = {}
         self._floor_cache = None
+        self._scenes3d: list = [None] * self.num_envs     # filament_3d scenes (render3d.WarehouseScene3D), made on first render
+        self._filament_ok: Optional[bool] = None
 
     # ------------------------------------------------------------------ #
     # Space construction
@@ -417,7 +420,8 @@ class RobotWarehouseVectorEnv(CoDesignVecEnv):
 
     def render(self, env_idx=None):
         """Render via Jumanji's viewer with a thin co-design overlay. ``human`` shows env 0;
-        ``rgb_array`` returns all frames, or only the requested ``env_idx`` frame."""
+        ``rgb_array`` returns all frames, or only the requested ``env_idx`` frame. ``filament_3d`` returns ``(720, 1280, 3)``
+        Filament PBR frames (``render3d.py``), or the 2D frames with one RuntimeWarning when no Filament context can be made."""
         if self.render_mode is None or self._states is None:
             return None
         if env_idx is not None and not 0 <= int(env_idx) < self.num_envs:
@@ -427,13 +431,27 @@ class RobotWarehouseVectorEnv(CoDesignVecEnv):
             self.env.render(self._display_state(index))
             self._draw_human_overlay(index)
             return None
+        draw = self._render_3d if self.render_mode == "filament_3d" and self._use_filament() else self._render_rgb
         if env_idx is not None:
-            index = int(env_idx)
-            return self._render_rgb(index)
-        return tuple(
-            self._render_rgb(i)
-            for i in range(self.num_envs)
-        )
+            return draw(int(env_idx))
+        return tuple(draw(i) for i in range(self.num_envs))
+
+    def _use_filament(self) -> bool:
+        """filament_3d frames if a Filament context can be made here; else one RuntimeWarning and the 2D view from then on."""
+        if self._filament_ok is None:
+            from core.render3d import filament_available, warn_fallback
+
+            self._filament_ok = filament_available()
+            if not self._filament_ok:
+                warn_fallback("Warehouse")
+        return self._filament_ok
+
+    def _render_3d(self, index: int) -> np.ndarray:
+        if self._scenes3d[index] is None:
+            from .render3d import WarehouseScene3D
+
+            self._scenes3d[index] = WarehouseScene3D(self._gen.grid_size, np.asarray(self._gen.goals), self._gen.max_shelves, self.num_agents)
+        return self._scenes3d[index].render(self._display_state(index))
 
     def _draw_human_overlay(self, i: int) -> None:  # pragma: no cover - needs a live display
         """Blit the co-design panel onto the viewer's matplotlib figure (human mode)."""
@@ -462,3 +480,7 @@ class RobotWarehouseVectorEnv(CoDesignVecEnv):
             self.env.close()
         except Exception:
             pass
+        for sc in self._scenes3d:
+            if sc is not None:
+                sc.close()
+        self._scenes3d = [None] * self.num_envs

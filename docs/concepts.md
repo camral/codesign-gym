@@ -124,6 +124,7 @@ Observation and action spaces have a fixed size for each environment id, sized f
 | `device="cpu"`, `"cuda"`, `"cuda:N"` | MuJoCo environments. The default is CUDA if available, else CPU. |
 | `render_mode="rgb_array"` | `render()` returns an image (`make`) or one image per copy (`make_vec`). MuJoCo, Racing, Warehouse and Soft Walker also accept `render(env_idx=i)`. |
 | `render_mode="human"` | Opens a window (needs a display). |
+| `render_mode="filament_3d"` | LQ Structure, Microgrid, Wireless Network, Warehouse, Racing: 3D Filament PBR frames (falls back to `rgb_array` with a warning when no Vulkan/OpenGL context exists). |
 | `render_mode="html"` | Pokémon only: `render()` returns a battle replay as HTML. |
 | `render_mode="web"` | Racing only: `save_dashboard()` saves a recorded run. |
 | `verbose=True` | Shows backend logs during construction. |

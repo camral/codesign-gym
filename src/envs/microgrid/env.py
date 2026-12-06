@@ -56,7 +56,7 @@ _ACTION_DIM = 3  # [battery, genset, grid], each in [-1, 1]
 class MicrogridCodesignEnv(CoDesignEnv):
     """Single microgrid sizing-and-dispatch co-design environment."""
 
-    metadata = {"render_modes": ["human", "rgb_array"]}
+    metadata = {"render_modes": ["human", "rgb_array", "filament_3d"]}
 
     def __init__(
         self,
@@ -93,6 +93,8 @@ class MicrogridCodesignEnv(CoDesignEnv):
         self.render_mode = render_mode
         self.render_pause = float(render_pause)
         self._hfig = None  # persistent figure reused for live human rendering
+        self._scene3d = None  # filament_3d scene (render3d.MicrogridScene3D), made on first render
+        self._filament_ok: Optional[bool] = None
 
         self.demand_peak_kw = float(demand_peak_kw)
         if embodiment_bounds is None:
@@ -503,11 +505,31 @@ class MicrogridCodesignEnv(CoDesignEnv):
         ``envs.microgrid.schematic.render_env_figure``.
 
         ``render_mode="rgb_array"`` returns an (H, W, 3) uint8 array;
-        ``render_mode="human"`` shows the figure and returns None. Returns None
-        if no step has been taken yet.
+        ``render_mode="human"`` shows the figure and returns None;
+        ``render_mode="filament_3d"`` returns a (720, 1280, 3) Filament PBR frame
+        (``render3d.py``), or the 2D frame with one RuntimeWarning when no
+        Filament context can be made. Returns None if no step has been taken yet.
         """
-        if self.render_mode not in ("human", "rgb_array") or not self._history:
+        if self.render_mode is None or not self._history:
             return None
+        if self.render_mode == "filament_3d":
+            if self._filament_ok is None:
+                from core.render3d import filament_available, warn_fallback
+
+                self._filament_ok = filament_available()
+                if not self._filament_ok:
+                    warn_fallback("Microgrid")
+            if self._filament_ok:
+                from .render3d import MicrogridScene3D, state_from
+
+                if self._scene3d is None:
+                    bounds = {k: (float(sp.low.flat[0]), float(sp.high.flat[0])) for k, sp in self.embodiment_space.spaces.items()}
+                    self._scene3d = MicrogridScene3D(bounds, self.n_buildings, self.off_grid)
+                t = len(self._history) - 1
+                dem = np.asarray(self._window.demand_by_building, float)
+                st = state_from(self._history, self._window.solar_cf[t], self._window.building.split("+"), dem[: t + 1], dem.max(axis=0),
+                                self.demand_peak_kw, self.off_grid)
+                return self._scene3d.render(dict(self._embodiment), st)
         from .schematic import render_env_figure
 
         rec = self._records_from_history()
@@ -541,6 +563,9 @@ class MicrogridCodesignEnv(CoDesignEnv):
         return rgb
 
     def close(self):  # pragma: no cover
+        if self._scene3d is not None:
+            self._scene3d.close()
+            self._scene3d = None
         if self._hfig is not None:
             import matplotlib.pyplot as plt
 

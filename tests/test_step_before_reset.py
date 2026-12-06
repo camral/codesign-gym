@@ -12,7 +12,7 @@ CASES = [
     ("SolarCleaner-Reach", dict(MUJOCO, panel_rows=1, panel_cols=1, n_sensor_rows=1, n_sensor_cols=1), "mujoco_warp"),
     ("TruckUnload-Single", MUJOCO, "mujoco_warp"),
     ("Warehouse-Small", {}, "jumanji"),
-    ("Racing-Spielberg", {}, "f1tenth_gym_jax"),
+    ("Racing-Spielberg", {}, "flax"),
     ("SoftWalker-Spring2D", dict(device="cpu"), "warp"),
 ]
 

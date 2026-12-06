@@ -47,6 +47,11 @@ dependencies = [
     # Jumanji imports tree directly; recent Chex releases no longer provide it transitively.
     "dm-tree>=0.1.9",
     "jax>=0.10.0",
+    # Racing runs on vendored f1tenth_gym_jax + jax_pf (src/envs/f1tenth/_vendor); these are their runtime imports.
+    "flax>=0.10.6",
+    "chex>=0.1.89",
+    "pyyaml>=6",
+    "requests>=2.32",
     # SoftWalker's default 3D frames (envs/soft_walker/render3d.py over viewer/view_newton.py). Headless Linux needs
     # EGL (see src/envs/soft_walker/README.md); without an OpenGL context render() falls back to the 2D Pillow view.
     # Pin the Newton development revision that supports MuJoCo 4.0.1.
@@ -66,13 +71,6 @@ dependencies = [
 showdown = [
     "poke-env>=0.8",
     "pokemon-codesign-env @ git+https://github.com/camral/pokemon-codesign-env.git@a4a17e0",
-]
-# The F1TENTH vehicle co-design env wraps f1tenth_gym_jax (+ its git-only jax_pf LiDAR
-# ray-marcher). Both are pulled from git. Their older JAX bounds conflict with the
-# base package, so this extra does not resolve: install flax, then both with --no-deps (README).
-f1tenth = [
-    "jax-pf @ git+https://github.com/hzheng40/jax_pf",
-    "f1tenth_gym_jax @ git+https://github.com/f1tenth/f1tenth_gym_jax",
 ]
 # Shape-shifting Hand needs four contacts per small heightfield pad and corrected
 # GJK witness points. This MuJoCo Warp 4.0.1 port carries the original MorphHand fixes.
@@ -125,7 +123,7 @@ exclude = ["envs.soft_walker.handoff*", "envs.soft_walker.runs*"]
     "assets/robots/deformgrip/ftip_deform/*.obj",
     "*.md",
 ]
-"envs.f1tenth" = ["assets/maps/*", "assets/maps/*/*"]
+"envs.f1tenth" = ["assets/maps/*", "assets/maps/*/*", "_vendor/UPSTREAM.md", "_vendor/*/LICENSE"]
 "envs.panel_cleaner" = ["assets/panel_clean/*.xml", "assets/_common/*.xml", "*.md"]
 "envs.rotate_in_hand" = ["assets/rotate_in_hand/*.xml", "assets/rotate_in_hand/meshes/*.obj", "assets/_common/*.xml", "assets/_objects/*/*.xml"]
 "envs.hand_pick_up" = ["assets/rotate_in_hand/*.xml", "assets/rotate_in_hand/meshes/*.obj", "assets/_common/*.xml", "assets/_objects/*/*.xml"]

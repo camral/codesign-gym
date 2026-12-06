@@ -64,3 +64,5 @@ A station splits its resources equally: with `n` users connected, each gets `1/n
 ## Rendering
 
 With `render_mode="rgb_array"` (or no render mode), `render()` returns a tuple of `1280×800` RGB frames (one per copy), and `render(env_idx=i)` draws copy `i` alone. Each frame renders the preset map (roads, buildings/no-build zones, water) with SINR coverage contours and Voronoi cell boundaries, labelled radio-tower glyphs (`A, B, C, ...`), colour-coded users and active/shadowed links, plus a right-hand telemetry panel showing the station table, transmit-power budget bar, and live average utility and connected-user plots.
+
+With `render_mode="filament_3d"`, frames are `1280×720` Filament PBR renders of the map in 3D: buildings and streets from the scenario geometry, a tower at each station with a translucent coverage dome and ground disc sized by its tx power, users coloured by utility and dotted links coloured by rate. It needs an offscreen Vulkan or OpenGL context; without one it warns once and returns the 2D frames. The display-only scales and caps are listed in the env README.

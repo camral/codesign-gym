@@ -56,7 +56,7 @@ def test_batched_warp_envs_accept_every_seed_form_and_replay(env_id, kw):
                                        ("Warehouse-Small", {}), ("Racing-Levine", {})])
 def test_lane_envs_accept_every_seed_form(env_id, kw):
     if env_id.startswith("Racing"):
-        pytest.importorskip("f1tenth_gym_jax")
+        pytest.importorskip("flax")
     env, _ = cg.make_vec(env_id, 2, **kw)
     try:
         a, _, _ = env.reset(seed=np.int64(3))

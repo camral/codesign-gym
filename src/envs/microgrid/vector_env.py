@@ -71,7 +71,7 @@ class _EmbodimentListView(AbcSequence):
 class MicrogridVectorEnv(CoDesignVecEnv):
     """Batched NumPy microgrid sizing-and-dispatch co-design environment."""
 
-    metadata = {"autoreset_mode": gym.vector.AutoresetMode.NEXT_STEP, "render_modes": ["human", "rgb_array"]}
+    metadata = {"autoreset_mode": gym.vector.AutoresetMode.NEXT_STEP, "render_modes": ["human", "rgb_array", "filament_3d"]}
 
     def __init__(
         self,
@@ -109,6 +109,8 @@ class MicrogridVectorEnv(CoDesignVecEnv):
         self.render_mode = render_mode
         self.render_pause = float(render_pause)
         self._hfigs: List[Any] = [None] * num_envs
+        self._scenes3d: List[Any] = [None] * num_envs        # filament_3d scenes (render3d.MicrogridScene3D), made on first render
+        self._filament_ok: Optional[bool] = None
 
         self.demand_peak_kw = float(demand_peak_kw)
         if embodiment_bounds is None:
@@ -640,9 +642,36 @@ class MicrogridVectorEnv(CoDesignVecEnv):
     # ------------------------------------------------------------------ #
     # Rendering (delegates to Coastal Solarpunk Eco-Island schematic)
     # ------------------------------------------------------------------ #
+    def _use_filament(self) -> bool:
+        """filament_3d frames if a Filament context can be made here; else one RuntimeWarning and the 2D view from then on."""
+        if self._filament_ok is None:
+            from core.render3d import filament_available, warn_fallback
+
+            self._filament_ok = filament_available()
+            if not self._filament_ok:
+                warn_fallback("Microgrid")
+        return self._filament_ok
+
+    def _bounds(self) -> Dict[str, tuple]:
+        return {k: (float(sp.low.flat[0]), float(sp.high.flat[0])) for k, sp in self.embodiment_space.spaces.items()}
+
+    def _render_lane_3d(self, i: int):
+        from .render3d import MicrogridScene3D, state_from
+
+        hist = self._histories[i]
+        t = len(hist) - 1
+        if self._scenes3d[i] is None:
+            self._scenes3d[i] = MicrogridScene3D(self._bounds(), self.n_buildings, self.off_grid)
+        design = {"pv_capacity_kw": float(self._pv_cap[i]), "battery_capacity_kwh": float(self._batt_kwh[i]), "genset_rating_kw": float(self._gen_kw[i])}
+        dem = self._demand_by_bldg[i]
+        st = state_from(hist, self._solar_cf[i, t], self._buildings[i].split("+"), dem[: t + 1], dem.max(axis=0), self.demand_peak_kw, self.off_grid)
+        return self._scenes3d[i].render(design, st)
+
     def _render_lane(self, i: int):
-        if self.render_mode not in ("human", "rgb_array") or self._histories is None or not self._histories[i]:
+        if self.render_mode is None or self._histories is None or not self._histories[i]:
             return None
+        if self.render_mode == "filament_3d" and self._use_filament():
+            return self._render_lane_3d(i)
         from .schematic import render_env_figure
 
         hist = self._histories[i]
@@ -716,10 +745,15 @@ class MicrogridVectorEnv(CoDesignVecEnv):
         return rgb
 
     def render(self):
-        """Render every sub-env; returns a tuple of per-env frames (Gymnasium API)."""
+        """Render every sub-env; returns a tuple of per-env frames (Gymnasium API). ``filament_3d`` gives (720, 1280, 3) Filament PBR
+        frames (see ``render3d.py``), or the 2D frames with one RuntimeWarning when no Filament context can be made."""
         return tuple(self._render_lane(i) for i in range(self.num_envs))
 
     def close_extras(self, **kwargs):
+        for j, sc in enumerate(self._scenes3d):
+            if sc is not None:
+                sc.close()
+                self._scenes3d[j] = None
         if any(f is not None for f in self._hfigs):
             import matplotlib.pyplot as plt
             for i, f in enumerate(self._hfigs):

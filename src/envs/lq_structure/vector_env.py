@@ -35,7 +35,7 @@ class LQStructureVectorEnv(CoDesignVecEnv):
 
     metadata = {
         "autoreset_mode": gym.vector.AutoresetMode.NEXT_STEP,
-        "render_modes": ["human", "rgb_array"],
+        "render_modes": ["human", "rgb_array", "filament_3d"],
         "render_fps": 20,
     }
 
@@ -84,6 +84,8 @@ class LQStructureVectorEnv(CoDesignVecEnv):
         self._last_state = np.zeros((num_envs, cfg.state_dim), dtype=np.float64)
         self._last_u: list[np.ndarray | None] = [None] * num_envs
         self._renderers: list[ChainRenderer | None] = [None] * num_envs
+        self._scenes3d: list = [None] * num_envs          # filament_3d scenes (render3d.ChainScene3D), made on first render
+        self._filament_ok: bool | None = None
 
     # --- helpers ------------------------------------------------------------------
 
@@ -373,7 +375,8 @@ class LQStructureVectorEnv(CoDesignVecEnv):
             if not self._valid[i] or self._embs[i] is None:
                 return None
             if self._renderers[i] is None:
-                self._renderers[i] = ChainRenderer(self.n, self.render_mode, fps=self.metadata["render_fps"], cfg=self.cfg)
+                mode2d = "rgb_array" if self.render_mode == "filament_3d" else self.render_mode   # filament_3d falling back to 2D
+                self._renderers[i] = ChainRenderer(self.n, mode2d, fps=self.metadata["render_fps"], cfg=self.cfg)
                 self._renderers[i].reset_history(self.engine.x[i].detach().cpu().numpy())
             return self._renderers[i].render(
                 self.engine.x[i].detach().cpu().numpy(),
@@ -382,12 +385,39 @@ class LQStructureVectorEnv(CoDesignVecEnv):
                 step=int(self.engine.step_count[i].item()),
             )
 
+        if self.render_mode == "filament_3d" and self._use_filament():
+            render = self._render_one_3d
+        else:
+            render = _render_one
         if env_idx is not None:
-            return _render_one(int(env_idx))
-        return tuple(_render_one(i) for i in range(self.num_envs))
+            return render(int(env_idx))
+        return tuple(render(i) for i in range(self.num_envs))
+
+    def _use_filament(self) -> bool:
+        """filament_3d frames if a Filament context can be made here; else one RuntimeWarning and the 2D view from then on."""
+        if self._filament_ok is None:
+            from core.render3d import filament_available, warn_fallback
+
+            self._filament_ok = filament_available()
+            if not self._filament_ok:
+                warn_fallback("LQStructure")
+        return self._filament_ok
+
+    def _render_one_3d(self, i: int):
+        if not self._valid[i] or self._embs[i] is None:
+            return None
+        if self._scenes3d[i] is None:
+            from .render3d import ChainScene3D
+
+            self._scenes3d[i] = ChainScene3D(self.cfg, self.n)
+        return self._scenes3d[i].render(self.engine.x[i].detach().cpu().numpy(), self._embs[i], applied_control=self._last_u[i])
 
     def close_extras(self, **kwargs):
         for r in self._renderers:
             if r is not None:
                 r.close()
         self._renderers = [None] * self.num_envs
+        for sc in self._scenes3d:
+            if sc is not None:
+                sc.close()
+        self._scenes3d = [None] * self.num_envs

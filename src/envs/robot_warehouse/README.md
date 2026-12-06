@@ -24,3 +24,17 @@ The maximum is a ceiling no policy reaches, since every delivery takes travel ti
 The base layouts use two-column rack blocks with vertical aisles, an open delivery row and clear cells above the goals, so every base shelf has a clear route to a goal. Your designs don't have to follow this.
 
 `render(env_idx=i)` draws a single copy.
+
+## 3D rendering (`render_mode="filament_3d"`)
+
+`filament_3d` returns `1280×720` Filament PBR frames of the warehouse (`render3d.py`; shared studio in `core/render3d`). It needs MuJoCo's
+Filament renderer (`mujoco.mjrf`, part of `mujoco-core`, already a dependency) and an offscreen Vulkan or OpenGL context; without one,
+`render()` warns once (RuntimeWarning) and returns the 2D `rgb_array` frames instead. A new layout appears in the next frame.
+
+From the env: every active shelf's cell and requested flag, every robot's cell, heading and carrying flag, and the goal cells.
+Display-only choices:
+
+- the floor in the 2D view's colours (light tiles, grey grid lines, green goals);
+- a rack model per shelf (4 legs, tray, goods), orange when requested, grey otherwise;
+- a round robot per agent, blue or violet while carrying, with a white heading bar; a carried rack rides on it, lifted 7 cm;
+- 1 cell = 1 m, drawn at 1/10 scale in the studio; colours and the fixed camera.

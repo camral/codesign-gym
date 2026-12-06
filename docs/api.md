@@ -25,6 +25,20 @@
    :members: reset, step, validate_embodiment
 ```
 
+## 3D rendering helpers
+
+The `filament_3d` render mode ([Rendering](tutorials/rendering.md#3d-frames-filament_3d)) is built on `core.render3d`: an env's
+`render3d.py` turns its state into a list of {class}`core.render3d.Prim` each frame, and a {class}`core.render3d.PrimScene` renders them.
+
+```{eval-rst}
+.. autofunction:: core.render3d.filament_available
+
+.. autoclass:: core.render3d.Prim
+
+.. autoclass:: core.render3d.PrimScene
+   :members: render, close
+```
+
 ## Return values
 
 | Call | Returns |

@@ -102,3 +102,18 @@ Several ids can share one builder with a discriminator keyword, for example `{"s
 
 - Add tests under `tests/` (see `tests/test_lq_vector.py` for the contract checks).
 - Write `src/envs/<name>/README.md`, then add a section under `docs/envs/<name>/` that includes it (copy `docs/envs/lq_structure/`), and add the folder to `ENV_SECTIONS` in `docs/conf.py`.
+
+## 5. Optional: a 3D view (`filament_3d`)
+
+Environments without a MuJoCo scene can add the `filament_3d` render mode (see [Rendering](tutorials/rendering.md#3d-frames-filament_3d)).
+Copy `src/envs/lq_structure/render3d.py`:
+
+- A `build(...)` function turns the env's own state and design into a list of {class}`core.render3d.Prim` (boxes, cylinders,
+  capsules, spheres, ellipsoids with a colour and a finish), and `pool_counts(...)` gives the most of each type a frame can use.
+- Keep the number of prims and their sizes fixed while the design is fixed: Filament bakes them into the renderer, so a change
+  rebuilds it. Place unused prims at `core.render3d.FAR` instead of leaving them out (a force arrow, for example, is a fixed set of
+  segments, some parked).
+- In the env, add `"filament_3d"` to `metadata["render_modes"]`, make one scene per copy on its first render, and when
+  `core.render3d.filament_available()` is false call `warn_fallback(...)` once and return the 2D frames.
+- List every display-only choice (scales, proportions, colours, camera) in the env README, and test the state-to-prim mapping
+  without a GPU plus a render smoke test skipped without Filament (see `tests/test_render3d_lq.py`).

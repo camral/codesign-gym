@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-pytest.importorskip("f1tenth_gym_jax")
+pytest.importorskip("flax")
 
 import codesign_gym as cg
 from codesign_gym import SingleEnv

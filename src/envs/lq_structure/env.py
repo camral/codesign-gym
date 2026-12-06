@@ -36,7 +36,7 @@ from .rendering import ChainRenderer
 
 
 class LQStructureEnv(CoDesignEnv):
-    metadata = {"render_modes": ["rgb_array", "human"], "render_fps": 20}
+    metadata = {"render_modes": ["rgb_array", "human", "filament_3d"], "render_fps": 20}
 
     def __init__(
         self,
@@ -49,6 +49,8 @@ class LQStructureEnv(CoDesignEnv):
             raise ValueError(f"unsupported render_mode {render_mode!r}")
         self.render_mode = render_mode
         self._renderer = None
+        self._scene3d = None                               # filament_3d scene (render3d.ChainScene3D), made on first render
+        self._filament_ok: bool | None = None
         embodiment_space: spaces.Dict = designs.build_embodiment_space(cfg)
         super().__init__(embodiment_space=embodiment_space, is_eval_env=is_eval_env)
 
@@ -222,13 +224,28 @@ class LQStructureEnv(CoDesignEnv):
         """Render the chain in the configured ``render_mode``.
 
         ``rgb_array`` returns an ``(H, W, 3)`` uint8 frame; ``human`` draws to a window
-        and returns None. Returns None if no ``render_mode`` was set or before the first
-        successful reset.
+        and returns None; ``filament_3d`` returns an ``(720, 1280, 3)`` Filament PBR frame (see ``render3d.py``), or the 2D
+        frame with one RuntimeWarning when no Filament context can be made. Returns None if no ``render_mode`` was set or
+        before the first successful reset.
         """
         if self.render_mode is None or self._plant is None or self._x is None:
             return None
+        if self.render_mode == "filament_3d":
+            if self._filament_ok is None:
+                from core.render3d import filament_available, warn_fallback
+
+                self._filament_ok = filament_available()
+                if not self._filament_ok:
+                    warn_fallback("LQStructure")
+            if self._filament_ok:
+                if self._scene3d is None:
+                    from .render3d import ChainScene3D
+
+                    self._scene3d = ChainScene3D(self.cfg, self.cfg.n)
+                return self._scene3d.render(self._x, self._emb, applied_control=self._last_u)
         if self._renderer is None:
-            self._renderer = ChainRenderer(self.cfg.n, self.render_mode, fps=self.metadata["render_fps"], cfg=self.cfg)
+            mode2d = "rgb_array" if self.render_mode == "filament_3d" else self.render_mode   # filament_3d falling back to 2D
+            self._renderer = ChainRenderer(self.cfg.n, mode2d, fps=self.metadata["render_fps"], cfg=self.cfg)
             self._renderer.reset_history(self._x)
         return self._renderer.render(self._x, self._emb, applied_control=self._last_u, step=self._t)
 
@@ -236,3 +253,6 @@ class LQStructureEnv(CoDesignEnv):
         if self._renderer is not None:
             self._renderer.close()
             self._renderer = None
+        if self._scene3d is not None:
+            self._scene3d.close()
+            self._scene3d = None

@@ -14,8 +14,8 @@
 | Episode | 0.01 s steps; 1500 (Spielberg) or 1000 (Levine) steps, 10000 for an evaluation env; ends early on a crash or a full lap |
 | Mid-episode design changes | Yes |
 | Autoreset | Next step; partial reset supported |
-| Render modes | `rgb_array`, `human`, `web` |
-| Extra install | `flax`, then `f1tenth_gym_jax` and `jax_pf` from git with `--no-deps` (see [Getting started](../../getting-started.md)) |
+| Render modes | `rgb_array`, `human`, `web`, `filament_3d` |
+| Extra install | None (`f1tenth_gym_jax` and `jax_pf` are vendored) |
 | Source | [`src/envs/f1tenth`](../../../src/envs/f1tenth) |
 
 ```{toctree}

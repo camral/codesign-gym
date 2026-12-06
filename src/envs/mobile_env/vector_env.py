@@ -58,7 +58,7 @@ class MobileEnvVectorEnv(CoDesignVecEnv):
     metadata = {
         "autoreset_mode": gym.vector.AutoresetMode.NEXT_STEP,
         "supports_transition_embodiment": False,
-        "render_modes": ["human", "rgb_array"],
+        "render_modes": ["human", "rgb_array", "filament_3d"],
     }
 
     def __init__(
@@ -102,6 +102,8 @@ class MobileEnvVectorEnv(CoDesignVecEnv):
 
         self.engine = TorchMobileEngine(num_envs, cfg, device=self.device)
         self._renderer: Optional[NetworkRenderer] = NetworkRenderer(cfg) if render_mode is not None else None
+        self._scenes3d: list = [None] * self.num_envs      # filament_3d scenes (render3d.NetworkScene3D), made on first render
+        self._filament_ok: Optional[bool] = None
         self._np_rng = np.random.default_rng()
 
         self._has_reset = False
@@ -314,6 +316,10 @@ class MobileEnvVectorEnv(CoDesignVecEnv):
             if env_idx is not None:
                 return None
             return (None,) * self.num_envs
+        if self.render_mode == "filament_3d" and self._use_filament():
+            if env_idx is not None:
+                return self._render_3d(int(env_idx))
+            return tuple(self._render_3d(i) for i in range(self.num_envs))
         if self._renderer is None:
             self._renderer = NetworkRenderer(self.cfg)
         if env_idx is not None:
@@ -326,6 +332,27 @@ class MobileEnvVectorEnv(CoDesignVecEnv):
             self._renderer.show_human(frames[0])
         return frames
 
+    def _use_filament(self) -> bool:
+        """filament_3d frames if a Filament context can be made here; else one RuntimeWarning and the 2D view from then on."""
+        if self._filament_ok is None:
+            from core.render3d import filament_available, warn_fallback
+
+            self._filament_ok = filament_available()
+            if not self._filament_ok:
+                warn_fallback("Network")
+        return self._filament_ok
+
+    def _render_3d(self, i: int):
+        if self._scenes3d[i] is None:
+            from .render3d import NetworkScene3D
+
+            self._scenes3d[i] = NetworkScene3D(self.cfg)
+        return self._scenes3d[i].render(self.engine, i)
+
     def close_extras(self, **kwargs):
+        for sc in self._scenes3d:
+            if sc is not None:
+                sc.close()
+        self._scenes3d = [None] * self.num_envs
         if self._renderer is not None:
             self._renderer.close()

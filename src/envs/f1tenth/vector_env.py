@@ -74,14 +74,14 @@ def _ensure_unwrapped() -> None:
     global _UNWRAPPED
     if _UNWRAPPED:
         return
-    from f1tenth_gym_jax.envs import dynamic_models as dm
+    from ._vendor.f1tenth_gym_jax.envs import dynamic_models as dm
     for n in ("upper_accel_limit", "accl_constraints", "steering_constraint",
               "vehicle_dynamics_st_switching", "vehicle_dynamics_ks", "vehicle_dynamics_st_smooth"):
         f = getattr(dm, n, None)
         if f is not None and hasattr(f, "__wrapped__"):
             setattr(dm, n, f.__wrapped__)
-    from f1tenth_gym_jax.envs import f110_env as f110_mod
-    from jax_pf import ray_marching
+    from ._vendor.f1tenth_gym_jax.envs import f110_env as f110_mod
+    from ._vendor.jax_pf import ray_marching
     static_argnums = {"trace_ray": (5, 14), "get_scan": (3, 7, 16)}
     for n in ("xy_2_rc", "distance_transform", "trace_ray", "get_scan"):
         f = getattr(ray_marching, n)
@@ -103,7 +103,7 @@ class F1TenthVectorEnv(CoDesignVecEnv):
 
     # Vehicle params live outside the kinematic state -> transition-level changes are clean.
     metadata = {"autoreset_mode": gym.vector.AutoresetMode.NEXT_STEP, "supports_transition_embodiment": True,
-                "supports_partial_reset": True, "render_modes": ["human", "rgb_array", "web"]}
+                "supports_partial_reset": True, "render_modes": ["human", "rgb_array", "web", "filament_3d"]}
 
     def __init__(
         self,
@@ -116,8 +116,8 @@ class F1TenthVectorEnv(CoDesignVecEnv):
         if num_envs < 1:
             raise ValueError("num_envs must be >= 1")
         _ensure_unwrapped()
-        from f1tenth_gym_jax.envs.utils import Param
-        from f1tenth_gym_jax.envs.f110_env import F110Env
+        from ._vendor.f1tenth_gym_jax.envs.utils import Param
+        from ._vendor.f1tenth_gym_jax.envs.f110_env import F110Env
 
         self.cfg = cfg
         self.render_mode = render_mode
@@ -154,7 +154,7 @@ class F1TenthVectorEnv(CoDesignVecEnv):
         # Precompute static occupancy grid & local patch offsets for exact O(patch) map collision.
         # Upstream collision_map checks all occupied pixels (~33k on Spielberg) every step; checking
         # only the local (2R+1)^2 patch around the car is mathematically identical and ~115x faster.
-        from f1tenth_gym_jax.envs.collision_models import get_vertices
+        from ._vendor.f1tenth_gym_jax.envs.collision_models import get_vertices
         self._get_vertices = get_vertices
         self._occ_bool = jnp.asarray(self._env.track.occ_map == 0.0)
         self._occ_h, self._occ_w = self._env.track.occ_map.shape
@@ -169,7 +169,7 @@ class F1TenthVectorEnv(CoDesignVecEnv):
         self._advance_step_only = jax.jit(self._make_advance_step_only())
         self._advance_with_reset = jax.jit(self._make_advance_with_reset())
 
-        if render_mode is not None and render_mode not in ("rgb_array", "human", "web"):
+        if render_mode is not None and render_mode not in ("rgb_array", "human", "web", "filament_3d"):
             raise ValueError(f"unsupported render_mode {render_mode!r}")
         # In "web" mode we record the batched state trajectory for f1tenth's WebRenderer.
         self._record = render_mode == "web"
@@ -183,6 +183,8 @@ class F1TenthVectorEnv(CoDesignVecEnv):
         self._hfig = None
         self._viewer = None
         self._trail = None                 # per-env (x, y) breadcrumb for the full-track view
+        self._scenes3d: list = [None] * self.num_envs    # filament_3d scenes (render3d.TrackScene3D), made on first render
+        self._filament_ok: Optional[bool] = None
         self._start_s = None               # per-env arc-length at episode start (progress origin)
         self._autoreset = np.zeros(self.num_envs, dtype=bool)
         self._rejected = np.zeros(self.num_envs, dtype=bool)      # lanes whose last reset rejected their design
@@ -517,7 +519,7 @@ class F1TenthVectorEnv(CoDesignVecEnv):
             raise RuntimeError('save_dashboard() requires render_mode="web"')
         if len(self._traj) < 2:
             raise RuntimeError("no trajectory recorded yet; reset and step first")
-        from f1tenth_gym_jax.envs.rendering import WebRenderer
+        from ._vendor.f1tenth_gym_jax.envs.rendering import WebRenderer
 
         traj = np.stack(self._traj, axis=0)  # (steps, num_envs, num_agents, state_dim)
         renderer = WebRenderer(self._env, trajectory_layout="step_major")
@@ -526,7 +528,9 @@ class F1TenthVectorEnv(CoDesignVecEnv):
     def render(self, env_idx: Optional[int] = None):
         """``rgb_array`` -> tuple of per-env frames (track + car + design overlay), or only
         ``env_idx``'s frame; ``human`` -> live window for ``env_idx`` (default env 0);
-        ``web`` -> use :meth:`save_dashboard`. Returns ``None`` before the first reset."""
+        ``web`` -> use :meth:`save_dashboard`; ``filament_3d`` -> ``(720, 1280, 3)`` Filament PBR frames from a chase camera (see
+        ``render3d.py``), or the ``rgb_array`` frames with one RuntimeWarning when no Filament context can be made. Returns ``None``
+        before the first reset."""
         if env_idx is not None and not 0 <= int(env_idx) < self.num_envs:
             raise IndexError("env_idx out of range")
         if self.render_mode == "web":
@@ -555,11 +559,34 @@ class F1TenthVectorEnv(CoDesignVecEnv):
                 self._hfig.canvas.blit(self._hax.bbox)
             self._hfig.canvas.flush_events()
             return None
+        draw = self._render_frame_3d if self.render_mode == "filament_3d" and self._use_filament() else self._render_frame
         if env_idx is not None:
-            return self._render_frame(int(env_idx))
-        return tuple(self._render_frame(i) for i in range(self.num_envs))
+            return draw(int(env_idx))
+        return tuple(draw(i) for i in range(self.num_envs))
+
+    def _use_filament(self) -> bool:
+        """filament_3d frames if a Filament context can be made here; else one RuntimeWarning and the 2D view from then on."""
+        if self._filament_ok is None:
+            from core.render3d import filament_available, warn_fallback
+
+            self._filament_ok = filament_available()
+            if not self._filament_ok:
+                warn_fallback("Racing")
+        return self._filament_ok
+
+    def _render_frame_3d(self, i: int) -> np.ndarray:
+        if self._scenes3d[i] is None:
+            from .render3d import TrackScene3D
+
+            self._scenes3d[i] = TrackScene3D(self._env.track, self._emb_low, self._emb_high)
+        st = np.asarray(self._states.cartesian_states)[i, 0]
+        return self._scenes3d[i].render(float(st[0]), float(st[1]), float(st[4]), float(st[2]), np.asarray(self._designs)[i])
 
     def close_extras(self, **kwargs):
+        for sc in self._scenes3d:
+            if sc is not None:
+                sc.close()
+        self._scenes3d = [None] * self.num_envs
         if self._hfig is not None:
             import matplotlib.pyplot as plt
 

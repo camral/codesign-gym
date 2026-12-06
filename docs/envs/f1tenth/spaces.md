@@ -72,3 +72,5 @@ With `reset(seed=s)` all copies draw their starts from one random stream, so the
 
 `render_mode="rgb_array"` makes `render()` return a tuple with one 840×840 frame per copy (one frame for `make`): the track, the car, its recent trail, and a text panel with the design, mass, effective grip, `a_max` and lap progress.
 `render(env_idx=i)` returns copy `i`'s frame alone. `"human"` shows copy 0 (or copy `i` when you call `render(env_idx=i)`) in a live window. `"web"` records the whole run instead; call `env.save_dashboard(path)` to write f1tenth's interactive HTML dashboard, with one rollout per copy.
+
+`render_mode="filament_3d"` returns `1280×720` Filament PBR frames from a chase camera: the walls in 3D over the navy floor, and a car that shows its design (body colour = grip, tyre width = front/rear cornering stiffness, engine size = drive force, gold ballast position = CG split; the front wheels steer). It needs an offscreen Vulkan or OpenGL context; without one it warns once and returns the `rgb_array` frames. The display-only choices are listed in the env README.

@@ -61,3 +61,5 @@ At most two deliveries can happen per step (one per goal), so 1000 is an upper b
 
 With `render_mode="rgb_array"`, `render()` returns a tuple with one frame per copy, and `render(env_idx=i)` returns copy `i`'s frame alone. A frame draws the 2× supersampled grid (`64 / 48 / 40` px per cell for Small / Medium / Congested), green goals, grey shelves (orange when requested) and blue robots (purple when carrying) with a white tick for their direction, above a text panel with the step, shelf count, and the episode's deliveries. Frame sizes are even, so they can go straight into an H.264 video.
 `render_mode="human"` shows one copy (copy 0 by default) in a Jumanji matplotlib window.
+
+With `render_mode="filament_3d"`, frames are `1280×720` Filament PBR renders of the warehouse in 3D: the grid in the 2D view's colours, a rack per shelf (orange when requested), round robots (violet while carrying) with heading bars, and carried racks lifted on their robots. It needs an offscreen Vulkan or OpenGL context; without one it warns once and returns the 2D frames. The display-only choices are listed in the env README.
