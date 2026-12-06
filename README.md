@@ -181,3 +181,17 @@ pip install -e ./pokemon-codesign-env
 codesign-gym-install-showdown
 ```
 
+## Citation
+
+If you use Co-Design Gym in your work, please cite the paper ([arXiv:2610.02366](https://arxiv.org/abs/2610.02366)):
+
+```bibtex
+@misc{newatia2026codesigngym,
+  title  = {Co-Design Gym: A Unified Benchmark for Embodiment-Policy Co-Optimization},
+  author = {Newatia, Aviraj and Tsvetkov, Yordan and Pleiss, Leonard and Spielberg, Andrew and Antonova, Rika},
+  year   = {2026},
+  eprint = {2610.02366},
+  archivePrefix = {arXiv},
+  url    = {https://arxiv.org/abs/2610.02366}
+}
+```
