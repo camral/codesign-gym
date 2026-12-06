@@ -1,7 +1,7 @@
 # Rendering
 
 Choose a render mode when you create the environment, as in Gymnasium: `make(env_id, render_mode=...)`.
-Without a render mode, `render()` returns `None`.
+Without a render mode, `render()` returns `None`, except in Wireless Network, which returns `rgb_array` frames.
 
 ## Which environment supports what
 

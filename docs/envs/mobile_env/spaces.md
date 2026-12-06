@@ -63,4 +63,4 @@ A station splits its resources equally: with `n` users connected, each gets `1/n
 
 ## Rendering
 
-With `render_mode="rgb_array"`, `render()` returns a tuple of `1280×800` RGB frames (one per copy), and `render(env_idx=i)` draws copy `i` alone. Each frame renders the preset map (roads, buildings/no-build zones, water) with SINR coverage contours and Voronoi cell boundaries, labelled radio-tower glyphs (`A, B, C, ...`), colour-coded users and active/shadowed links, plus a right-hand telemetry panel showing the station table, transmit-power budget bar, and live average utility and connected-user plots.
+With `render_mode="rgb_array"` (or no render mode), `render()` returns a tuple of `1280×800` RGB frames (one per copy), and `render(env_idx=i)` draws copy `i` alone. Each frame renders the preset map (roads, buildings/no-build zones, water) with SINR coverage contours and Voronoi cell boundaries, labelled radio-tower glyphs (`A, B, C, ...`), colour-coded users and active/shadowed links, plus a right-hand telemetry panel showing the station table, transmit-power budget bar, and live average utility and connected-user plots.
