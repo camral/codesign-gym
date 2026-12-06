@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -38,6 +39,36 @@ def test_compatibility_imports_and_coordinate_handedness() -> None:
     np.testing.assert_array_equal(recording.world_coordinates([[2.0, 3.0]]), [[2.0, 0.0, 3.0]])
     basis = recording.world_coordinates(np.eye(3))
     np.testing.assert_array_equal(basis[2], np.cross(basis[0], basis[1]))
+
+
+def test_live_recording_exposes_displacement_to_viewer_ui() -> None:
+    from envs.soft_walker import config as C, embodiment as E
+    from envs.soft_walker.render3d import NewtonRenderer, _live_recording
+
+    props = C.base_props("spring")
+    bundle = C.build_bundle("spring", props, "float64")
+    design = E.from_cells(props, 2, "float64")
+    rec = _live_recording(view_newton, "spring", bundle.fields, design, None)
+    np.testing.assert_array_equal(rec.displacements_x, [0.0])
+    renderer = NewtonRenderer.__new__(NewtonRenderer)
+    renderer.recording = rec
+    renderer.studio = Mock()
+    renderer.origin_x = rec.world[0, rec.active, 0].mean()
+
+    # Move two unequal masses in opposite directions while keeping their center of mass fixed.
+    mass = bundle.fields["mass"]
+    active = np.flatnonzero(rec.active)
+    light, heavy = active[mass[active].argmin()], active[mass[active].argmax()]
+    assert mass[light] < mass[heavy]
+    positions = rec.reference.copy()
+    positions[light, 0] += 0.01
+    positions[heavy, 0] -= 0.01 * mass[light] / mass[heavy]
+    renderer.draw(positions, travel=0.0, capture=False)
+    assert renderer.studio.track > 0
+    np.testing.assert_array_equal(rec.displacements_x, [0.0])
+
+    renderer.draw(positions, travel=-0.03, capture=False)
+    np.testing.assert_array_equal(rec.displacements_x, [-0.03])
 
 
 @pytest.mark.parametrize("failure", ["solver", "time", "positions"])

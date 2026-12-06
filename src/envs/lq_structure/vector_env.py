@@ -1,51 +1,43 @@
-"""Codesign-aware synchronous vectorized environment.
+"""Codesign-aware natively vectorized LQ-structure environment backed by PyTorch.
 
-``LQStructureVectorEnv`` holds ``num_envs`` independent
-:class:`~envs.lq_structure.env.LQStructureEnv` instances (each a ``CoDesignEnv``) and
-plumbs the embodiment through both ``reset`` and ``step`` — Gymnasium's generic vector
-wrappers forward only ``actions`` and cannot carry a batch of designs. It is the native
-vectorization for this env; ``codesign_gym.make_vec`` returns it directly rather than
-wrapping the env in a Sync/Async vector env.
-
-  - ``reset(embodiment=...)`` and ``step(actions, embodiment=...)`` accept a batch of
-    designs — a list of ``num_envs`` embodiment dicts (entries may be ``None``) or a
-    single "stacked" dict whose values have a leading ``num_envs`` axis.
-  - ``reset`` returns ``embodiment_rejected`` as a boolean array of shape
-    ``(num_envs,)``; a per-env rejection leaves that env without a plant.
-
-Autoreset follows Gymnasium's >=1.0 semantics: an env that finished on step ``t`` is
-reset on step ``t+1`` (its action is ignored that step). During an autoreset the design
-supplied for that env in the ``step`` call is installed for the new episode; during a
-normal step a supplied design is a transition-level change to the running episode. Per-env
-``is_eval_env`` freezing is handled by each sub-env's ``CoDesignEnv`` base.
+Runs all ``num_envs`` mass-spring-damper chains in batched PyTorch tensors via
+:class:`~envs.lq_structure.torch_engine.TorchLQEngine` (CPU & GPU), supporting
+transition-level embodiment changes, partial resets (``reset_mask``), Gymnasium
+``NEXT_STEP`` autoresets, and cached per-lane plant info dicts.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
-import numpy as np
 import gymnasium as gym
+import numpy as np
+import torch
+from gymnasium import spaces
 
 from core.codesign_vec_env import CoDesignVecEnv
 from core.embodiment_batch import split_dict_designs
 from core.seeding import lane_seeds
 
+from . import designs, dynamics
 from .config import LQConfig
-from .env import LQStructureEnv
 from .designs import EMB_KEYS
+from .rendering import ChainRenderer
+from .torch_engine import TorchLQEngine
 
 
 def _split_embodiment(embodiment, num_envs: int) -> list[dict | None]:
-    """Normalize a batch embodiment into a per-env list of dicts (or ``None``); see :func:`split_dict_designs`."""
     return split_dict_designs(embodiment, num_envs, {k: 1 for k in EMB_KEYS})
 
 
 class LQStructureVectorEnv(CoDesignVecEnv):
-    """Synchronous batch of LQ-structure environments with embodiment plumbing."""
+    """Natively batched PyTorch LQ-structure co-design environment (CPU & GPU)."""
 
-    metadata = {"autoreset_mode": gym.vector.AutoresetMode.NEXT_STEP,
-                "render_modes": ["human", "rgb_array"], "render_fps": 20}
+    metadata = {
+        "autoreset_mode": gym.vector.AutoresetMode.NEXT_STEP,
+        "render_modes": ["human", "rgb_array"],
+        "render_fps": 20,
+    }
 
     def __init__(
         self,
@@ -53,50 +45,113 @@ class LQStructureVectorEnv(CoDesignVecEnv):
         num_envs: int,
         is_eval_env: bool = False,
         render_mode: str | None = None,
+        device: str | torch.device = "cpu",
     ) -> None:
         if num_envs < 1:
             raise ValueError("num_envs must be >= 1")
+        if render_mode is not None and render_mode not in self.metadata["render_modes"]:
+            raise ValueError(f"unsupported render_mode {render_mode!r}")
+
         self.render_mode = render_mode
         self.cfg = cfg
-        self.envs = [
-            LQStructureEnv(
-                cfg,
-                is_eval_env=is_eval_env,
-                render_mode=render_mode,
-            )
-            for _ in range(num_envs)
-        ]
+        self.device = torch.device(device)
+        self.n = int(cfg.n)
+
+        emb_space = designs.build_embodiment_space(cfg)
+        base_emb = designs.base_embodiment(cfg)
+        u_bound = cfg.u_max if cfg.u_max is not None else np.inf
+        act_space = spaces.Box(low=-u_bound, high=u_bound, shape=(cfg.n,), dtype=np.float64)
+        obs_space = spaces.Box(low=-np.inf, high=np.inf, shape=(designs.observation_dim(cfg),), dtype=np.float64)
+
         super().__init__(
             num_envs,
-            self.envs[0].observation_space,
-            self.envs[0].action_space,
-            self.envs[0].embodiment_space,
-            self.envs[0].base_embodiment,
+            obs_space,
+            act_space,
+            emb_space,
+            base_emb,
             is_eval_env=is_eval_env,
         )
 
+        self.engine = TorchLQEngine(num_envs, cfg, device=self.device)
+        self._np_rng = np.random.default_rng()
+
+        self._has_reset = False
+        self._valid = np.zeros(num_envs, dtype=bool)
         self._autoreset = np.zeros(num_envs, dtype=bool)
-        # Each lane's latest (obs, state, embodiment, plant), what a partial reset returns for the lanes it leaves alone.
-        self._last: list = [None] * num_envs
+        self._embs: list[dict[str, np.ndarray] | None] = [None] * num_envs
+        self._plant_cache: list[dict[str, Any] | None] = [None] * num_envs
+        self._last_obs: Optional[np.ndarray] = None
+        self._last_state = np.zeros((num_envs, cfg.state_dim), dtype=np.float64)
+        self._last_u: list[np.ndarray | None] = [None] * num_envs
+        self._renderers: list[ChainRenderer | None] = [None] * num_envs
+
+    # --- helpers ------------------------------------------------------------------
+
+    def _build_plant_dict(self, lane_idx: int) -> dict[str, Any]:
+        """Extract cached numpy plant dict for ``lane_idx`` from engine tensors."""
+        eng = self.engine
+        act = eng.actuators[lane_idx].detach().cpu().numpy()
+        sen = eng.sensors[lane_idx].detach().cpu().numpy()
+        A_cont = eng.A_cont[lane_idx].detach().cpu().numpy().astype(np.float64)
+        Ad = eng.Ad[lane_idx].detach().cpu().numpy().astype(np.float64)
+        Gd = eng.Gd[lane_idx].detach().cpu().numpy().astype(np.float64)
+        act_idx = np.flatnonzero(act)
+        Bd = Gd[:, act_idx].copy()
+        Cs = dynamics.sensor_matrix(sen)
+        return {
+            "A_cont": A_cont,
+            "Ad": Ad,
+            "Bd": Bd,
+            "Gd": Gd,
+            "Cs": Cs,
+            "n_actuators": int(act_idx.size),
+            "n_sensors": int(sen.sum()),
+        }
+
+    def _emb_copy(self, lane_idx: int) -> Optional[dict[str, np.ndarray]]:
+        e = self._embs[lane_idx]
+        return None if e is None else {k: v.copy() for k, v in e.items()}
+
+    def _pack_designs(self, embs: list[dict[str, np.ndarray] | None], mask: np.ndarray):
+        N, n = self.num_envs, self.n
+        masses = np.ones((N, n), dtype=np.float64)
+        stiff = np.ones((N, n), dtype=np.float64)
+        damp = np.ones((N, n), dtype=np.float64)
+        acts = np.ones((N, n), dtype=bool)
+        sens = np.ones((N, n), dtype=bool)
+        for i in np.flatnonzero(mask):
+            e = embs[i]
+            masses[i] = e["masses"]
+            stiff[i] = e["stiffness"]
+            damp[i] = e["damping"]
+            acts[i] = e["actuators"].astype(bool)
+            sens[i] = e["sensors"].astype(bool)
+        return (
+            torch.as_tensor(masses, dtype=self.engine.dtype, device=self.device),
+            torch.as_tensor(stiff, dtype=self.engine.dtype, device=self.device),
+            torch.as_tensor(damp, dtype=self.engine.dtype, device=self.device),
+            torch.as_tensor(acts, dtype=torch.bool, device=self.device),
+            torch.as_tensor(sens, dtype=torch.bool, device=self.device),
+        )
 
     # --- codesign extension -------------------------------------------------------
 
     def _validate_embodiment(self, embodiment) -> np.ndarray:
-        """Validate a batch of designs; returns a boolean array of shape (num_envs,)."""
         try:
             split = _split_embodiment(embodiment, self.num_envs)
-        except (TypeError, ValueError):     # not a design batch at all: every lane is invalid, never raise
+        except (TypeError, ValueError):
             return np.zeros(self.num_envs, dtype=bool)
-        valid = []
-        for env, emb in zip(self.envs, split):
+        valid = np.zeros(self.num_envs, dtype=bool)
+        for i, emb in enumerate(split):
             if emb is None:
-                valid.append(True)
-                continue
-            try:
-                valid.append(bool(env.validate_embodiment(emb)))
-            except (TypeError, ValueError, KeyError):
-                valid.append(False)
-        return np.asarray(valid, dtype=bool)
+                valid[i] = True
+            else:
+                try:
+                    ok, _ = designs.validate_embodiment(emb, self.cfg)
+                    valid[i] = bool(ok)
+                except (TypeError, ValueError, KeyError):
+                    valid[i] = False
+        return valid
 
     # --- vector API (extended) ----------------------------------------------------
 
@@ -107,111 +162,232 @@ class LQStructureVectorEnv(CoDesignVecEnv):
         options: dict[str, Any] | None = None,
         embodiment=None,
     ):
-        """Reset all sub-envs, optionally installing a batch of designs.
-
-        Returns ``(obs, embodiment_rejected, info)`` with batched observations and
-        a boolean rejection array of shape ``(num_envs,)``.
-        """
-        seeds = lane_seeds(seed, self.num_envs)
-
         mask = np.ones(self.num_envs, dtype=bool)
         if options is not None and "reset_mask" in options:
             mask = np.asarray(options["reset_mask"], dtype=bool)
             if mask.shape != (self.num_envs,):
                 raise ValueError("reset_mask must have shape (num_envs,)")
-            if any(last is None for last, keep in zip(self._last, ~mask) if keep):
+            if not self._has_reset or self._last_obs is None:
                 raise ValueError("a full reset is required before a partial reset")
 
+        if seed is not None:
+            parsed = lane_seeds(seed, self.num_envs)
+            if isinstance(seed, (int, np.integer)):
+                self._np_rng = np.random.default_rng(int(seed) & 0xFFFFFFFF)
+            seeds_np = np.array(
+                [int(self._np_rng.integers(2**31 - 1)) if s is None else int(s) for s in parsed],
+                dtype=np.int64,
+            )
+        else:
+            seeds_np = self._np_rng.integers(0, 2**31 - 1, size=self.num_envs, dtype=np.int64)
+
         split = _split_embodiment(embodiment, self.num_envs)
-        obs_list, rejected = [], np.zeros(self.num_envs, dtype=bool)
-        states = np.zeros((self.num_envs, self.cfg.state_dim), dtype=np.float64)
-        embodiments: list[dict | None] = [None] * self.num_envs
-        plants: list[dict | None] = [None] * self.num_envs
-        for i, env in enumerate(self.envs):
-            if not mask[i]:                 # left alone: current obs, pending autoreset kept
-                obs_i, states[i], embodiments[i], plants[i] = self._last[i]
-                obs_list.append(obs_i)
+        rejected = np.zeros(self.num_envs, dtype=bool)
+        apply_mask = np.zeros(self.num_envs, dtype=bool)
+
+        for i in range(self.num_envs):
+            if not mask[i]:
                 continue
-            obs_i, rejected_i, info_i = env.reset(seed=seeds[i], embodiment=split[i])
-            obs_list.append(obs_i)
-            rejected[i] = bool(rejected_i)
-            if not rejected[i]:
-                states[i] = info_i["state"]
-                embodiments[i] = info_i["embodiment"]
-                plants[i] = info_i["plant"]
-            self._autoreset[i] = False
-            self._last[i] = (obs_i, states[i].copy(), embodiments[i], plants[i])
-        obs = np.stack(obs_list, axis=0)
-        info = {"state": states, "embodiment": embodiments, "plant": plants}
+            raw = split[i]
+            if raw is None:
+                norm = designs.coerce_embodiment(self.base_embodiment, self.cfg)
+            else:
+                ok, _ = designs.validate_embodiment(raw, self.cfg)
+                norm = designs.coerce_embodiment(raw, self.cfg) if ok else None
+            if norm is None:
+                rejected[i] = True
+                self._valid[i] = False
+                self._embs[i] = None
+                self._plant_cache[i] = None
+                self._autoreset[i] = False
+            else:
+                apply_mask[i] = True
+                self._valid[i] = True
+                self._embs[i] = norm
+                self._autoreset[i] = False
+
+        if apply_mask.any():
+            m_t, k_t, c_t, a_t, s_t = self._pack_designs(self._embs, apply_mask)
+            obs_t = self.engine.reset(
+                mask=torch.as_tensor(apply_mask, dtype=torch.bool, device=self.device),
+                masses=m_t,
+                stiffness=k_t,
+                damping=c_t,
+                actuators=a_t,
+                sensors=s_t,
+                seeds=torch.as_tensor(seeds_np, dtype=torch.int64, device=self.device),
+            )
+            obs_eng = obs_t.detach().cpu().numpy().astype(np.float64)
+            x_eng = self.engine.x.detach().cpu().numpy().astype(np.float64)
+            for i in np.flatnonzero(apply_mask):
+                self._plant_cache[i] = self._build_plant_dict(i)
+                self._last_state[i] = x_eng[i]
+                self._last_u[i] = None
+                if self._renderers[i] is not None:
+                    self._renderers[i].reset_history(x_eng[i])
+        else:
+            obs_eng = np.zeros((self.num_envs, designs.observation_dim(self.cfg)), dtype=np.float64)
+
+        obs = np.zeros((self.num_envs, designs.observation_dim(self.cfg)), dtype=np.float64) if self._last_obs is None else self._last_obs.copy()
+        for i in range(self.num_envs):
+            if not mask[i]:
+                continue
+            if rejected[i]:
+                obs[i] = 0.0
+                self._last_state[i] = 0.0
+            else:
+                obs[i] = obs_eng[i]
+
+        self._has_reset = True
+        self._last_obs = obs
+        info = {
+            "state": self._last_state.copy(),
+            "embodiment": [self._emb_copy(i) for i in range(self.num_envs)],
+            "plant": list(self._plant_cache),
+        }
         return obs, rejected, info
 
     def _step(self, actions: np.ndarray, embodiment=None):
-        """Step all sub-envs; autoreset finished ones (Gymnasium >=1.0 semantics).
+        if not self._has_reset or np.any(~self._valid & ~self._autoreset):
+            raise RuntimeError(
+                "step called before a successful reset (embodiment was rejected or reset not called)"
+            )
 
-        ``actions`` has shape ``(num_envs, action_dim)``. Returns stacked
-        ``(obs, rewards, terminateds, truncateds, info)``.
-        """
-        actions = np.asarray(actions)
+        autoreset_mask = self._autoreset.copy()
         split = _split_embodiment(embodiment, self.num_envs)
 
-        obs_list = []
-        rewards = np.zeros(self.num_envs, dtype=np.float64)
-        terminateds = np.zeros(self.num_envs, dtype=bool)
-        truncateds = np.zeros(self.num_envs, dtype=bool)
+        # 1. Apply any transition-level embodiment changes on non-autoreset lanes
+        change_mask = np.zeros(self.num_envs, dtype=bool)
+        for i in range(self.num_envs):
+            if autoreset_mask[i] or split[i] is None:
+                continue
+            ok, reason = designs.validate_embodiment(split[i], self.cfg)
+            if not ok:
+                raise ValueError(f"invalid embodiment passed to step: {reason}")
+            self._embs[i] = designs.coerce_embodiment(split[i], self.cfg)
+            change_mask[i] = True
+
+        if change_mask.any():
+            m_t, k_t, c_t, a_t, s_t = self._pack_designs(self._embs, change_mask)
+            self.engine.update_plants(
+                torch.as_tensor(change_mask, dtype=torch.bool, device=self.device),
+                m_t, k_t, c_t, a_t, s_t,
+            )
+            for i in np.flatnonzero(change_mask):
+                self._plant_cache[i] = self._build_plant_dict(i)
+
+        # 2. Batched physics step across all lanes
+        obs_t, rew_t, term_t, trunc_t, pre_x_t, u_eff_t, cost_t = self.engine.step(actions)
+        obs = obs_t.detach().cpu().numpy().astype(np.float64)
+        rewards = rew_t.detach().cpu().numpy().astype(np.float64)
+        terms = term_t.detach().cpu().numpy().astype(bool)
+        truncs = trunc_t.detach().cpu().numpy().astype(bool)
+        pre_x = pre_x_t.detach().cpu().numpy().astype(np.float64)
+        u_eff = u_eff_t.detach().cpu().numpy().astype(np.float64)
+        costs = cost_t.detach().cpu().numpy().astype(np.float64)
+        n_acts = self.engine.n_actuators.detach().cpu().numpy().astype(np.int64)
         rejected = np.zeros(self.num_envs, dtype=bool)
-        n_actuators = np.zeros(self.num_envs, dtype=np.int64)
-        stage_cost = np.zeros(self.num_envs, dtype=np.float64)
-        states = np.zeros((self.num_envs, self.cfg.state_dim), dtype=np.float64)
-        # actuator count varies per env, so applied control is a per-env list.
-        applied_control: list[np.ndarray | None] = [None] * self.num_envs
-        embodiments: list[dict | None] = [None] * self.num_envs
-        plants: list[dict | None] = [None] * self.num_envs
 
-        for i, env in enumerate(self.envs):
-            if self._autoreset[i]:
-                # New episode: ignore the action; install this step's design, or keep
-                # the lane's current one (a sub-env reset without a design would
-                # fall back to the base design).
-                design = split[i] if split[i] is not None else env._emb_copy()
-                obs_i, rejected_i, info_i = env.reset(embodiment=design)
-                obs_list.append(obs_i)
-                rejected[i] = bool(rejected_i)
-                if not rejected[i]:
-                    states[i] = info_i["state"]
-                    embodiments[i] = info_i["embodiment"]
-                    plants[i] = info_i["plant"]
-                self._autoreset[i] = False
-            else:
-                obs_i, r_i, term_i, trunc_i, info_i = env.step(actions[i], embodiment=split[i])
-                obs_list.append(obs_i)
-                rewards[i] = r_i
-                terminateds[i] = term_i
-                truncateds[i] = trunc_i
-                n_actuators[i] = info_i.get("n_actuators", 0)
-                stage_cost[i] = info_i.get("stage_cost", 0.0)
-                states[i] = info_i["state"]
-                applied_control[i] = info_i["applied_control"]
-                embodiments[i] = info_i["embodiment"]
-                plants[i] = info_i["plant"]
-                self._autoreset[i] = term_i or trunc_i
-            self._last[i] = (obs_list[-1], states[i].copy(), embodiments[i], plants[i])
+        applied_control: list[np.ndarray | None] = [
+            None if autoreset_mask[i] else u_eff[i, : n_acts[i]].copy()
+            for i in range(self.num_envs)
+        ]
 
-        obs = np.stack(obs_list, axis=0)
+        # 3. Handle NEXT_STEP autoresets (overwrite those lanes cleanly)
+        if autoreset_mask.any():
+            rst_apply = np.zeros(self.num_envs, dtype=bool)
+            for i in np.flatnonzero(autoreset_mask):
+                raw = split[i]
+                if raw is not None:
+                    ok, _ = designs.validate_embodiment(raw, self.cfg)
+                    norm = designs.coerce_embodiment(raw, self.cfg) if ok else None
+                else:
+                    norm = self._embs[i] or designs.coerce_embodiment(self.base_embodiment, self.cfg)
+                if norm is None:
+                    rejected[i] = True
+                    self._valid[i] = False
+                    self._embs[i] = None
+                    self._plant_cache[i] = None
+                else:
+                    self._embs[i] = norm
+                    self._valid[i] = True
+                    rst_apply[i] = True
+
+            if rst_apply.any():
+                m_t, k_t, c_t, a_t, s_t = self._pack_designs(self._embs, rst_apply)
+                seeds_np = self._np_rng.integers(0, 2**31 - 1, size=self.num_envs, dtype=np.int64)
+                rst_obs_t = self.engine.reset(
+                    mask=torch.as_tensor(rst_apply, dtype=torch.bool, device=self.device),
+                    masses=m_t, stiffness=k_t, damping=c_t, actuators=a_t, sensors=s_t,
+                    seeds=torch.as_tensor(seeds_np, dtype=torch.int64, device=self.device),
+                )
+                rst_obs = rst_obs_t.detach().cpu().numpy().astype(np.float64)
+                rst_x = self.engine.x.detach().cpu().numpy().astype(np.float64)
+                for i in np.flatnonzero(rst_apply):
+                    obs[i] = rst_obs[i]
+                    pre_x[i] = rst_x[i]
+                    self._plant_cache[i] = self._build_plant_dict(i)
+                    if self._renderers[i] is not None:
+                        self._renderers[i].reset_history(rst_x[i])
+
+            for i in np.flatnonzero(autoreset_mask & rejected):
+                obs[i] = 0.0
+                pre_x[i] = 0.0
+
+            rewards[autoreset_mask] = 0.0
+            terms[autoreset_mask] = False
+            truncs[autoreset_mask] = False
+            costs[autoreset_mask] = 0.0
+            n_acts[autoreset_mask] = 0
+            self._autoreset[autoreset_mask] = False
+
+        stepped_mask = ~autoreset_mask
+        self._autoreset[stepped_mask] = terms[stepped_mask] | truncs[stepped_mask]
+        self._last_obs = obs
+        self._last_state = pre_x.copy()
+        self._last_u = applied_control
+
+        # Update any active renderers' histories
+        cur_x = self.engine.x.detach().cpu().numpy().astype(np.float64)
+        for i in np.flatnonzero(stepped_mask):
+            if self._renderers[i] is not None:
+                self._renderers[i].record_step(cur_x[i], float(costs[i]), float(rewards[i]))
+
         info = {
             "embodiment_rejected": rejected,
-            "n_actuators": n_actuators,
-            "state": states,
+            "n_actuators": n_acts,
+            "state": pre_x,
             "applied_control": applied_control,
-            "stage_cost": stage_cost,
-            "embodiment": embodiments,
-            "plant": plants,
+            "stage_cost": costs,
+            "embodiment": [self._emb_copy(i) for i in range(self.num_envs)],
+            "plant": list(self._plant_cache),
         }
-        return obs, rewards, terminateds, truncateds, info
+        return obs, rewards, terms, truncs, info
 
-    def render(self):
-        """Render every sub-env; returns a tuple of per-env frames (Gymnasium API)."""
-        return tuple(env.render() for env in self.envs)
+    def render(self, env_idx: Optional[int] = None):
+        """Render every sub-env (returns tuple) or a single ``env_idx`` frame."""
+        if self.render_mode is None or not self._has_reset:
+            return None if env_idx is not None else (None,) * self.num_envs
+
+        def _render_one(i: int):
+            if not self._valid[i] or self._embs[i] is None:
+                return None
+            if self._renderers[i] is None:
+                self._renderers[i] = ChainRenderer(self.n, self.render_mode, fps=self.metadata["render_fps"], cfg=self.cfg)
+                self._renderers[i].reset_history(self.engine.x[i].detach().cpu().numpy())
+            return self._renderers[i].render(
+                self.engine.x[i].detach().cpu().numpy(),
+                self._embs[i],
+                applied_control=self._last_u[i],
+                step=int(self.engine.step_count[i].item()),
+            )
+
+        if env_idx is not None:
+            return _render_one(int(env_idx))
+        return tuple(_render_one(i) for i in range(self.num_envs))
 
     def close_extras(self, **kwargs):
-        for env in self.envs:
-            env.close()
+        for r in self._renderers:
+            if r is not None:
+                r.close()
+        self._renderers = [None] * self.num_envs

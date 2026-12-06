@@ -11,8 +11,9 @@ Without a render mode, `render()` returns `None`.
 | Soft Walker | Yes (3D view; 2D side view without OpenGL) | Newton's live viewer, showing one copy | — | Yes |
 | Warehouse | Yes | Jumanji's viewer, showing one copy | — | Yes |
 | Racing | Yes | A matplotlib window showing one copy | `web` | Yes |
-| LQ Structure, Microgrid, Wireless Network | Yes | A window for each copy | — | No |
-| Pokémon | No | No | `html` | No |
+| LQ Structure, Wireless Network | Yes | A window for each copy | — | Yes |
+| Microgrid | Yes | A window for each copy | — | No |
+| Pokémon | No | No | `html` | Yes |
 
 Notes:
 

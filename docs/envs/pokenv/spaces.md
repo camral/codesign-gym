@@ -7,7 +7,7 @@ A `Dict` of what a human player can see on screen, split by data type. The sizes
 | Key | Space | Content |
 |---|---|---|
 | `categorical` | `MultiDiscrete(345)` int64 | Ids of species, moves, items, abilities, natures, types, status, weather, fields, side conditions, effects (0 = empty or unknown) |
-| `continuous` | `Box(281,)` float32 | Turn, HP fractions, move power / accuracy / PP / priority, stat boosts, stats, side-condition counters, mostly in `[0, 1]` (boosts and priority in `[-1, 1]`) |
+| `continuous` | `Box(281,)` float32 | Turn, HP fractions, move power / accuracy / PP / priority, stat boosts, stats, side-condition counters; normalized fields in `[0, 1]` (boosts and priority in `[-1, 1]`), raw `accuracy` and `hp_fraction` in `[0, ∞)` |
 | `binary` | `MultiBinary(104)` | Flags: forced switch, trapped, which mechanics are available, and per Pokémon present / revealed / active / fainted and more |
 | `action_mask` | `MultiBinary(n_actions)` | 1 for each legal action |
 
@@ -92,7 +92,7 @@ League trainer with fewer Pokémon than your team is a termination too, and the 
 Autoreset is Gymnasium's `SAME_STEP` mode, unlike the other codesign-gym envs. The step that ends a battle already returns
 the first observation of the next battle, with the same design; the last observation and info of the finished battle are
 in `info["final_obs"]` and `info["final_info"]`. Partial resets are not supported: `reset(options={"reset_mask": m})`
-raises `NotImplementedError` unless every entry of `m` is true.
+raises `ValueError` if `m` is not a bool array of shape `(num_envs,)` and `NotImplementedError` unless every entry of `m` is true. With `render_mode="html"`, `render(env_idx=i)` returns copy `i`'s replay HTML alone.
 
 ## Info
 

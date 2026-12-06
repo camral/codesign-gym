@@ -30,6 +30,7 @@ def build_vec(
     setup: str = "dense_urban",
     is_eval_env: bool = False,
     render_mode: Optional[str] = None,
+    device: str = "cpu",
     **cfg_overrides: Any,
 ) -> MobileEnvVectorEnv:
     """Build the vectorized mobile-env co-design env for a given preset."""
@@ -39,4 +40,5 @@ def build_vec(
         cfg=cfg,
         is_eval_env=is_eval_env,
         render_mode=render_mode,
+        device=device,
     )

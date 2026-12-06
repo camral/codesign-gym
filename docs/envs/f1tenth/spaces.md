@@ -70,5 +70,5 @@ With `reset(seed=s)` all copies draw their starts from one random stream, so the
 
 ## Rendering
 
-`render_mode="rgb_array"` makes `render()` return a tuple with one 420×420 frame per copy (one frame for `make`): the track, the car, its recent trail, and a text panel with the design, mass, effective grip, `a_max` and lap progress.
+`render_mode="rgb_array"` makes `render()` return a tuple with one 840×840 frame per copy (one frame for `make`): the track, the car, its recent trail, and a text panel with the design, mass, effective grip, `a_max` and lap progress.
 `render(env_idx=i)` returns copy `i`'s frame alone. `"human"` shows copy 0 (or copy `i` when you call `render(env_idx=i)`) in a live window. `"web"` records the whole run instead; call `env.save_dashboard(path)` to write f1tenth's interactive HTML dashboard, with one rollout per copy.

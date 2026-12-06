@@ -1,6 +1,6 @@
 # LQ Structure
 
-Ids: `LQStructure-LQR`, `LQStructure-LQG`, `LQStructure-QP`. Uses: python-control, cvxpy.
+Ids: `LQStructure-LQR`, `LQStructure-LQG`, `LQStructure-QP`. Backed by a native batched PyTorch engine (CPU and GPU) with exact matrix-exponential ZOH discretization; uses python-control and cvxpy for reference optimal controllers.
 
 A chain of masses, springs and dampers that the policy keeps steady against disturbances.
 
@@ -9,7 +9,7 @@ A chain of masses, springs and dampers that the policy keeps steady against dist
 - **Reward:** a negative quadratic cost, so the best possible return is 0.
 - **Design changes in `step`:** supported.
 
-The optimal controller for any fixed design can be computed exactly, which makes this small, fast env a good sanity check for co-design algorithms.
+The optimal controller for any fixed design can be computed exactly, which makes this small, fast env a good sanity check for co-design algorithms. Pass `device="cuda"` (or `"mps"`) to `make_vec(..., device=...)` to run on an accelerator.
 
 | Id | Problem | Return [max / min] |
 |---|---|---|

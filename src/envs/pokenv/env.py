@@ -31,7 +31,7 @@ from pokemon_codesign_env import make as _pokemon_make
 class PokenvCodesignEnv(CoDesignEnv):
     """One in-process Pokemon Showdown co-design environment, owning its Showdown server."""
 
-    metadata = {"render_modes": ["html"]}
+    metadata = {"render_modes": ["html"], "supports_transition_embodiment": False}
 
     def __init__(
         self,

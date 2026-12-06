@@ -26,6 +26,7 @@ reward) is design-independent and reused unchanged.
 from __future__ import annotations
 
 from contextlib import contextmanager
+import math
 import os
 from pathlib import Path
 from typing import Any, List, Optional, Sequence, Union
@@ -148,9 +149,25 @@ class F1TenthVectorEnv(CoDesignVecEnv):
             emb_mod.make_embodiment_space(cfg), emb_mod.base_embodiment(cfg),
             is_eval_env=is_eval_env,
         )
+        self._emb_low, self._emb_high = emb_mod.embodiment_bounds(cfg)
+
+        # Precompute static occupancy grid & local patch offsets for exact O(patch) map collision.
+        # Upstream collision_map checks all occupied pixels (~33k on Spielberg) every step; checking
+        # only the local (2R+1)^2 patch around the car is mathematically identical and ~115x faster.
+        from f1tenth_gym_jax.envs.collision_models import get_vertices
+        self._get_vertices = get_vertices
+        self._occ_bool = jnp.asarray(self._env.track.occ_map == 0.0)
+        self._occ_h, self._occ_w = self._env.track.occ_map.shape
+        self._occ_ox = jnp.float32(self._env.track.ox)
+        self._occ_oy = jnp.float32(self._env.track.oy)
+        self._occ_res = jnp.float32(self._env.track.resolution)
+        r_car = math.hypot(float(self._base.length) / 2.0, float(self._base.width) / 2.0)
+        patch_r = int(math.ceil(r_car / float(self._env.track.resolution))) + 1
+        self._patch_offsets = jnp.arange(-patch_r, patch_r + 1, dtype=jnp.int32)
 
         self._reset_fn = jax.jit(jax.vmap(self._make_reset_one()))
-        self._advance = jax.jit(self._make_advance())
+        self._advance_step_only = jax.jit(self._make_advance_step_only())
+        self._advance_with_reset = jax.jit(self._make_advance_with_reset())
 
         if render_mode is not None and render_mode not in ("rgb_array", "human", "web"):
             raise ValueError(f"unsupported render_mode {render_mode!r}")
@@ -187,6 +204,35 @@ class F1TenthVectorEnv(CoDesignVecEnv):
             return self._lap_fraction(obs[a0]), state
         return reset_one
 
+    def _fast_collisions(self, state):
+        """Exact single-agent map collision check over only the local occupancy patch."""
+        pose = state.cartesian_states[0, jnp.array([0, 1, 4])]
+        verts = self._get_vertices(pose, length=self._base.length, width=self._base.width)  # (4, 2)
+        c0 = jnp.floor((pose[0] - self._occ_ox) / self._occ_res).astype(jnp.int32)
+        r0 = jnp.floor((pose[1] - self._occ_oy) / self._occ_res).astype(jnp.int32)
+        rr = r0 + self._patch_offsets                                        # (K,)
+        cc = c0 + self._patch_offsets                                        # (K,)
+        in_bounds = (
+            (rr[:, None] >= 0) & (rr[:, None] < self._occ_h)
+            & (cc[None, :] >= 0) & (cc[None, :] < self._occ_w)
+        )
+        occ_patch = in_bounds & self._occ_bool[
+            jnp.clip(rr, 0, self._occ_h - 1)[:, None],
+            jnp.clip(cc, 0, self._occ_w - 1)[None, :],
+        ]
+        pcx = self._occ_ox + (cc.astype(jnp.float32) + jnp.float32(0.5)) * self._occ_res
+        pcy = self._occ_oy + (rr.astype(jnp.float32) + jnp.float32(0.5)) * self._occ_res
+        gx, gy = jnp.meshgrid(pcx, pcy)                                      # (K, K)
+        pts = jnp.stack([gx.reshape(-1), gy.reshape(-1)], axis=-1)           # (K*K, 2)
+
+        edges = jnp.roll(verts, -1, axis=0) - verts                          # (4, 2)
+        pv = pts[:, None, :] - verts[None, :, :]                             # (K*K, 4, 2)
+        cross = edges[None, :, 0] * pv[:, :, 1] - edges[None, :, 1] * pv[:, :, 0]
+        inside = jnp.all(cross >= 0.0, axis=-1)
+        hit = jnp.any(inside & occ_patch.reshape(-1))
+        full_collisions = jnp.logical_or(hit[None], state.collisions)
+        return state.replace(collisions=full_collisions)
+
     def _cd_step(self, key, state, action, dvec):
         """f1tenth step with a per-env design ``dvec`` threaded into the integrator."""
         env, a0, fields = self._env, self._agent, emb_mod.PARAM_FIELDS
@@ -203,17 +249,32 @@ class F1TenthVectorEnv(CoDesignVecEnv):
             last_frenet_states=state.frenet_states,
             frenet_states=env.track.vmap_cartesian_to_frenet_jax(new[:, [0, 1, 4]]),
         )
-        state = jax.lax.cond(env.params.produce_scans, env._scan, env._ret_orig_state, state, key)
+        if env.params.produce_scans:
+            state = env._scan(state, key)
         state = state.replace(step=state.step + 1)
-        state = jax.lax.cond(env.params.collision_on, env._collisions, env._ret_orig_state, state)
+        if env.params.collision_on:
+            state = self._fast_collisions(state)
         obs = env.get_obs(state)
         _, state = env.check_done(state)
         rewards = env.get_reward(state)
         return self._lap_fraction(obs[a0]), rewards[a0], state.done[0], state.collisions[0], state
 
-    def _make_advance(self):
+    def _make_advance_step_only(self):
+        def advance_step_only(states, actions, dvecs, keys):
+            obs_s, rew_s, done_s, coll_s, states_s = jax.vmap(self._cd_step)(keys, states, actions, dvecs)
+            diverged = ~(jnp.isfinite(obs_s).all(axis=1) & jnp.isfinite(rew_s))
+            states_out = jax.tree_util.tree_map(
+                lambda new, old: jnp.where(_bcast(diverged, new.ndim), old, new), states_s, states)
+            obs = jnp.where(diverged[:, None], 0.0, obs_s)
+            reward = jnp.where(diverged, 0.0, rew_s)
+            term = coll_s | diverged
+            trunc = (done_s & (~coll_s)) & ~diverged
+            return states_out, obs, reward, term, trunc, diverged
+        return advance_step_only
+
+    def _make_advance_with_reset(self):
         reset_one = self._make_reset_one()
-        def advance(states, actions, dvecs, keys, newkeys, auto):
+        def advance_with_reset(states, actions, dvecs, keys, newkeys, auto):
             obs_s, rew_s, done_s, coll_s, states_s = jax.vmap(self._cd_step)(keys, states, actions, dvecs)
             obs_r, states_r = jax.vmap(reset_one)(newkeys)
 
@@ -231,7 +292,12 @@ class F1TenthVectorEnv(CoDesignVecEnv):
             term = jnp.where(auto, False, coll_s) | diverged      # collision / divergence terminates
             trunc = jnp.where(auto, False, done_s & (~coll_s)) & ~diverged  # lap / max-steps truncates
             return states_out, obs, reward, term, trunc, diverged
-        return advance
+        return advance_with_reset
+
+    def _advance(self, states, actions, dvecs, keys, newkeys, auto):
+        if auto is None:
+            return self._advance_step_only(states, actions, dvecs, keys)
+        return self._advance_with_reset(states, actions, dvecs, keys, newkeys, auto)
 
     # ------------------------------------------------------------------ #
     # Codesign API
@@ -262,11 +328,9 @@ class F1TenthVectorEnv(CoDesignVecEnv):
                 and all(e is not None and np.shape(e) == (5,) for e in embodiment)):
             embodiment = np.stack([np.asarray(e) for e in embodiment])     # one design per lane, as (N, 5)
         if isinstance(embodiment, np.ndarray) and embodiment.shape in ((5,), (self.num_envs, 5)):
-            # The per-lane loop below, done once for the whole batch: a Box per lane made each reset take seconds
-            # at 16k lanes. Same check as validate_embodiment (finite and within the design bounds).
-            space = emb_mod.make_embodiment_space(self.cfg)
+            # Vectorized bounds check over the whole batch (same semantics as validate_embodiment).
             designs = np.broadcast_to(np.asarray(embodiment, dtype=np.float32), (self.num_envs, 5))
-            ok = np.isfinite(designs).all(1) & (designs >= space.low).all(1) & (designs <= space.high).all(1)
+            ok = np.isfinite(designs).all(1) & (designs >= self._emb_low).all(1) & (designs <= self._emb_high).all(1)
             return np.where(ok[:, None], designs, self.base_embodiment).astype(np.float32), ~ok
         embs = self._split_embodiment(embodiment)
         rejected = np.zeros(self.num_envs, dtype=bool)
@@ -351,24 +415,43 @@ class F1TenthVectorEnv(CoDesignVecEnv):
             # Transition-level design change (base did not freeze it: transitions are
             # supported). Every lane is checked before anything changes: an invalid
             # design raises (README), and a None entry keeps that lane's design.
-            embs = self._split_embodiment(embodiment)
-            bad = [i for i, e in enumerate(embs) if e is not None and not emb_mod.validate_embodiment(e, self.cfg)]
-            if bad:
-                raise ValueError(f"invalid step-time embodiment for lanes {bad}")
-            designs = self._designs.copy()
-            for i, e in enumerate(embs):
-                if e is not None:
-                    designs[i] = np.asarray(e, dtype=np.float32)
+            arr = None
+            if isinstance(embodiment, np.ndarray) and embodiment.shape in ((5,), (self.num_envs, 5)):
+                arr = np.broadcast_to(np.asarray(embodiment, dtype=np.float32), (self.num_envs, 5))
+            elif (isinstance(embodiment, (list, tuple)) and len(embodiment) == self.num_envs
+                  and all(e is not None and np.shape(e) == (5,) for e in embodiment)):
+                arr = np.asarray(embodiment, dtype=np.float32)
+
+            if arr is not None:
+                ok = np.isfinite(arr).all(1) & (arr >= self._emb_low).all(1) & (arr <= self._emb_high).all(1)
+                if not ok.all():
+                    raise ValueError(f"invalid step-time embodiment for lanes {np.flatnonzero(~ok).tolist()}")
+                designs = np.array(arr, dtype=np.float32, copy=True)
+            else:
+                embs = self._split_embodiment(embodiment)
+                bad = [i for i, e in enumerate(embs) if e is not None and not emb_mod.validate_embodiment(e, self.cfg)]
+                if bad:
+                    raise ValueError(f"invalid step-time embodiment for lanes {bad}")
+                designs = self._designs.copy()
+                for i, e in enumerate(embs):
+                    if e is not None:
+                        designs[i] = np.asarray(e, dtype=np.float32)
             self._designs = designs
             self._dvecs = jnp.asarray(emb_mod.design_to_param_vector(designs, self.cfg))
 
         a = jnp.asarray(np.asarray(actions, np.float32)).reshape(self.num_envs, 2)
         auto = self._autoreset.copy()
-        states, obs, reward, term, trunc, diverged = self._advance(
-            self._states, a, self._dvecs, self._next_keys(), self._next_keys(), jnp.asarray(auto)
-        )
+        if auto.any():
+            states, obs, reward, term, trunc, diverged = self._advance(
+                self._states, a, self._dvecs, self._next_keys(), self._next_keys(), jnp.asarray(auto)
+            )
+        else:
+            states, obs, reward, term, trunc, diverged = self._advance(
+                self._states, a, self._dvecs, self._next_keys(), None, None
+            )
         self._states = states
-        self._last_obs = np.asarray(obs, np.float32)
+        obs_np = np.asarray(obs, np.float32)
+        self._last_obs = obs_np
         if self.render_mode is not None and self._trail is not None:
             pos = np.asarray(states.cartesian_states)[:, 0, :2]
             fs = np.asarray(states.frenet_states)[:, 0, 0]
@@ -392,7 +475,7 @@ class F1TenthVectorEnv(CoDesignVecEnv):
             "success": self.last_success.copy(),
             "diverged": self.last_diverged.copy(),
         }
-        return np.asarray(obs, np.float32), np.asarray(reward, np.float32), term_np, trunc_np, info
+        return obs_np.copy(), np.asarray(reward, np.float32), term_np, trunc_np, info
 
     # ------------------------------------------------------------------ #
     # Rendering (track + car + co-design overlay; f1tenth's own renderer is a
@@ -405,7 +488,8 @@ class F1TenthVectorEnv(CoDesignVecEnv):
         lap = int(np.asarray(self._states.num_laps)[i, 0])
         length = float(self._env.track.length)
         s0 = float(self._start_s[i]) if self._start_s is not None else 0.0
-        progress = (s - s0) % length         # from the episode start (0 -> length over a lap)
+        raw = (s - s0) % length              # from the episode start (0 -> length over a lap)
+        progress = raw - length if (lap == 0 and raw > 0.95 * length) else raw
         return [
             f"{self.cfg.name}",
             f"mu0={d[0]:.2f}  Cs={d[1] + d[2]:.1f}  F={d[3]:.0f}N  lr/L={d[4]:.2f}",

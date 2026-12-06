@@ -171,3 +171,38 @@ def test_unseeded_lanes_and_episodes_differ_but_seeded_ones_replay():
     b, _, _ = env.reset(seed=4)
     np.testing.assert_array_equal(a, b)
     env.close()
+
+
+def test_vector_render_env_idx():
+    env, _ = cg.make_vec("Network-Motorway", num_envs=2, render_mode="rgb_array")
+    env.reset(seed=0)
+    env.step(env.action_space.sample())
+    f = env.render(env_idx=1)
+    assert isinstance(f, np.ndarray) and f.ndim == 3 and f.shape[2] == 3
+    env.close()
+
+
+def test_device_cpu_vs_accelerator_parity():
+    import torch
+
+    if torch.cuda.is_available():
+        accel = "cuda"
+    elif torch.backends.mps.is_available():
+        accel = "mps"
+    else:
+        pytest.skip("No GPU/MPS accelerator available")
+
+    env_cpu, _ = cg.make_vec("Network-Urban", num_envs=4, device="cpu")
+    env_acc, _ = cg.make_vec("Network-Urban", num_envs=4, device=accel)
+    o_cpu, _, _ = env_cpu.reset(seed=7)
+    o_acc, _, _ = env_acc.reset(seed=7)
+    np.testing.assert_allclose(o_cpu, o_acc, atol=1e-5)
+
+    act = np.ones((4, env_cpu.num_ues), dtype=int)
+    for _ in range(5):
+        o_cpu, r_cpu, *_ = env_cpu.step(act)
+        o_acc, r_acc, *_ = env_acc.step(act)
+        np.testing.assert_allclose(o_cpu, o_acc, atol=1e-5)
+        np.testing.assert_allclose(r_cpu, r_acc, atol=1e-5)
+    env_cpu.close()
+    env_acc.close()

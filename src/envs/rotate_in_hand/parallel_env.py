@@ -206,17 +206,13 @@ class ParallelMujocoEnv:
             for name in self.PER_WORLD_MODEL_FIELDS + self.DERIVED_PER_WORLD_FIELDS:
                 self._make_field_per_world(name)
             self._fill_world_rows()
-            # Per world, so set_const gives each design its own solver
-            # tolerance scale - a shared one is filled from world 0 only
-            mi = self.gpu_model.stat.meaninertia
-            self.gpu_model.stat.meaninertia = wp.array(np.full(self.num_envs, float(mi.numpy()[0]), np.float32), dtype=mi.dtype, device=mi.device)
             mjw.set_const(self.gpu_model, self.gpu_data)
             mjw.forward(self.gpu_model, self.gpu_data)
             wp.synchronize()
 
     def _refresh_constants(self) -> None:
         """Recompute the mass-derived constants (``body_subtreemass``,
-        ``*_invweight0``, ``stat.meaninertia``) for every world's current design.
+        ``*_invweight0``) for every world's current design.
 
         The deform writes masses and inertias but not these, so call it after a
         reset that changed designs. Keeps the state. Allocates, so never call it

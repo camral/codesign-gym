@@ -20,7 +20,8 @@ constrained), so ``validate_embodiment`` is just a bounds check.
 
 from __future__ import annotations
 
-from typing import Any
+from functools import lru_cache
+from typing import Any, Tuple
 
 import numpy as np
 from gymnasium import spaces
@@ -35,17 +36,26 @@ PARAM_FIELDS = ("m", "mu", "I", "lf", "lr", "a_max", "C_Sf", "C_Sr")
 EmbType = np.ndarray  # shape (5,) float
 
 
-def make_embodiment_space(cfg: F1TenthConfig) -> spaces.Box:
+@lru_cache(maxsize=32)
+def embodiment_bounds(cfg: F1TenthConfig) -> Tuple[np.ndarray, np.ndarray]:
+    """Return cached read-only ``(low, high)`` float32 bound arrays of shape ``(5,)``."""
     low = np.array([cfg.mu_min, cfg.csf_min, cfg.csr_min, cfg.fdrive_min, cfg.lr_frac_min], dtype=np.float32)
     high = np.array([cfg.mu_max, cfg.csf_max, cfg.csr_max, cfg.fdrive_max, cfg.lr_frac_max], dtype=np.float32)
-    return spaces.Box(low=low, high=high, shape=(5,), dtype=np.float32)
+    low.setflags(write=False)
+    high.setflags(write=False)
+    return low, high
+
+
+def make_embodiment_space(cfg: F1TenthConfig) -> spaces.Box:
+    low, high = embodiment_bounds(cfg)
+    return spaces.Box(low=low.copy(), high=high.copy(), shape=(5,), dtype=np.float32)
 
 
 def max_accel(cfg: F1TenthConfig) -> float:
     """Largest ``a_max = F_drive / m`` any design in the space reaches. ``m`` is affine
     in the design, so ``a_max`` is monotone in each variable and peaks at a corner."""
-    space = make_embodiment_space(cfg)
-    corners = np.array(np.meshgrid(*zip(space.low, space.high), indexing="ij")).reshape(5, -1).T
+    low, high = embodiment_bounds(cfg)
+    corners = np.array(np.meshgrid(*zip(low, high), indexing="ij")).reshape(5, -1).T
     return float(design_to_param_vector(corners, cfg)[:, 5].max())
 
 
@@ -59,7 +69,8 @@ def validate_embodiment(embodiment: Any, cfg: F1TenthConfig) -> bool:
     e = np.asarray(embodiment, dtype=np.float32)
     if e.shape != (5,) or not np.all(np.isfinite(e)):
         return False
-    return bool(make_embodiment_space(cfg).contains(e))
+    low, high = embodiment_bounds(cfg)
+    return bool(np.all((e >= low) & (e <= high)))
 
 
 def design_to_param_vector(design: np.ndarray, cfg: F1TenthConfig) -> np.ndarray:

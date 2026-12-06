@@ -215,12 +215,9 @@ def test_render_rgb_with_overlay():
     env.step(env.action_space.sample())
     frame = env.render()
     assert frame.ndim == 3 and frame.shape[2] == 3 and frame.dtype == np.uint8
-    # the co-design overlay draws a dark panel in the top-left corner, so that
-    # region is no longer mobile-env's white background
-    # semi-transparent dark panel in the bottom-left margin: white (255) -> grey
-    corner = frame[-55:-10, 10:110]
-    assert corner.min() < 150
-    assert frame[10:55, 10:110].min() > 200   # top-left is now clear of the panel
+    # Pure white scientific canvas margins + rendered right-hand metrics panel
+    assert frame[5:20, 5:20].min() > 240
+    assert frame[:, -200:].min() < 150
     env.close()
 
 
@@ -242,3 +239,171 @@ def test_overlay_lines_report_design():
     assert "4/8 BS" in lines[0]
     assert "27" in lines[1]                         # per-BS tx power reported
     assert "4 live + 4 padded" in lines[3]
+
+
+# --- tighter embodiment space & new physics / priors ------------------------------
+
+@pytest.mark.parametrize("setup", SETUPS)
+def test_tighter_embodiment_space(setup):
+    cfg = make_config(setup)
+    space = E.make_embodiment_space(cfg)
+    assert space["num_bs"].start == cfg.min_bs
+    assert space["num_bs"].n == cfg.max_bs - cfg.min_bs + 1
+    for _ in range(20):
+        sample = space.sample()
+        assert cfg.min_bs <= int(sample["num_bs"]) <= cfg.max_bs
+
+
+def test_channel_and_utility_parity_with_mobile_env():
+    """With interference=0, handover_overhead=0, shadowing=0, and uniform prior,
+    channel SNR, data rate, and BoundedLogUtility match mobile-env formulas."""
+    from mobile_env.core.channels import OkumuraHata
+    from mobile_env.core.entities import BaseStation, UserEquipment
+    from mobile_env.core.utilities import BoundedLogUtility
+
+    cfg = make_config(
+        "dense_urban",
+        interference_factor=0.0,
+        handover_overhead=0.0,
+        building_shadowing_db=0.0,
+        spatial_prior="uniform",
+        velocity=0.0,
+    )
+    env = MobileEnvCoDesign(cfg)
+    env.reset(seed=0)
+    # Snap UEs to integer coordinates so mobile-env's Point(int(x), int(y)) matches exactly.
+    env.engine.ue_pos = env.engine.ue_pos.round()
+    env.engine.last_sinr = env.engine.compute_sinr()
+
+    # Compare pre-step SNR and step reward against mobile-env classes
+    ch = OkumuraHata()
+    util_fn = BoundedLogUtility(-20, 20, (10, 0, 10))
+    ue_pos = env.engine.ue_pos[0].cpu().numpy()
+    bs_pos = env.engine.bs_pos[0, : env._num_bs].cpu().numpy()
+    bs_tx = env.engine.bs_tx[0, : env._num_bs].cpu().numpy()
+
+    bs_objs = [BaseStation(i, (float(bs_pos[i, 0]), float(bs_pos[i, 1])), cfg.bw, cfg.freq, float(bs_tx[i]), cfg.bs_height) for i in range(env._num_bs)]
+    ue_objs = [UserEquipment(u, cfg.velocity, cfg.snr_tr, cfg.noise, cfg.ue_height) for u in range(env.num_ues)]
+    for u, obj in enumerate(ue_objs):
+        obj.x, obj.y = float(ue_pos[u, 0]), float(ue_pos[u, 1])
+
+    ref_snrs = np.array([[ch.snr(bs, ue) for bs in bs_objs] for ue in ue_objs], dtype=np.float32)
+    got_snrs = env.engine.last_sinr[0, :, : env._num_bs].cpu().numpy()
+    np.testing.assert_allclose(got_snrs, ref_snrs, rtol=1e-4)
+
+    # Connect every UE to its strongest BS
+    actions = 1 + ref_snrs.argmax(axis=1)
+    _, reward, _, _, _ = env.step(actions)
+
+    # Compute expected ResourceFair + BoundedLogUtility reward (only in-range UEs connect)
+    in_range = np.array([ref_snrs[u, actions[u] - 1] > cfg.snr_tr for u in range(env.num_ues)])
+    counts = np.bincount((actions - 1)[in_range], minlength=env._num_bs)
+    expected_utils = []
+    for u, ue in enumerate(ue_objs):
+        b = actions[u] - 1
+        snr = ref_snrs[u, b]
+        rate = ch.datarate(bs_objs[b], ue, snr) / counts[b] if snr > cfg.snr_tr else 0.0
+        expected_utils.append(util_fn.scale(util_fn.utility(rate)))
+    assert np.isclose(reward, float(np.mean(expected_utils)), atol=1e-4)
+
+
+def test_sinr_interference_reduces_sinr():
+    cfg = make_config("dense_urban", interference_factor=0.25, building_shadowing_db=0.0, velocity=0.0)
+    env = MobileEnvCoDesign(cfg)
+    emb_low = design(cfg, [(50, 75), (70, 75), (120, 120)], tx=23.0)
+    emb_low["stations"][0, 2] = 30.0  # serving BS at 30 dBm
+
+    env.reset(seed=0, embodiment=emb_low)
+    env.engine.ue_pos[0, 0] = env.engine.ue_pos.new_tensor([55.0, 75.0])
+    sinr_low = float(env.engine.compute_sinr()[0, 0, 0].item())
+
+    # Crank neighboring interferer BS 1 from 23 dBm -> 33 dBm
+    emb_high = design(cfg, [(50, 75), (70, 75), (120, 120)], tx=33.0)
+    emb_high["stations"][0, 2] = 30.0
+    env.reset(seed=0, embodiment=emb_high)
+    env.engine.ue_pos[0, 0] = env.engine.ue_pos.new_tensor([55.0, 75.0])
+    sinr_high = float(env.engine.compute_sinr()[0, 0, 0].item())
+
+    assert sinr_high < sinr_low * 0.6
+
+
+def test_handover_overhead_applies_on_new_connection():
+    cfg = make_config("dense_urban", handover_overhead=0.25, velocity=0.0)
+    env = MobileEnvCoDesign(cfg)
+    env.reset(seed=0)
+    # Place UE 0 close to BS 0 so it is guaranteed in range
+    env.engine.ue_pos[0, 0] = env.engine.bs_pos[0, 0] + env.engine.ue_pos.new_tensor([5.0, 5.0])
+    act = np.zeros(env.num_ues, dtype=int)
+    act[0] = 1
+    env.step(act)
+    rate_handover = float(env.engine.last_rates[0, 0, 0].item())
+    # Hold connection on step 2 (NOOP) -> steady-state rate
+    env.step(np.zeros(env.num_ues, dtype=int))
+    rate_steady = float(env.engine.last_rates[0, 0, 0].item())
+    assert rate_steady > 0.0
+    assert np.isclose(rate_handover, rate_steady * 0.75, rtol=1e-4)
+
+
+def test_motorway_ues_stay_inside_corridor():
+    from envs.mobile_env.geometry import _point_to_polyline_dist, get_scenario_geometry
+
+    env, _ = single("rural_highway")
+    env.reset(seed=0)
+    paths = get_scenario_geometry(env.cfg).mobility_paths
+    for _ in range(25):
+        pos = env.engine.ue_pos[0].cpu().numpy()
+        # Every vehicle must lie on at least one motorway or interchange ramp corridor
+        on_any = np.zeros(len(pos), dtype=bool)
+        for mp in paths:
+            d = _point_to_polyline_dist(pos, mp.points)
+            on_any |= d <= mp.half_width + 1.0
+        assert on_any.all()
+        env.step(np.zeros(env.num_ues, dtype=int))
+
+
+def test_urban_building_shadowing_attenuates_nlos():
+    cfg_los = make_config("dense_urban", building_shadowing_db=0.0)
+    cfg_nlos = make_config("dense_urban", building_shadowing_db=6.0)
+    e_los = MobileEnvCoDesign(cfg_los)
+    e_nlos = MobileEnvCoDesign(cfg_nlos)
+    # Place BS 0 on one side of building (78, 98, 98, 114) and UE 0 on the other
+    emb = design(cfg_nlos, [(75, 106), (20, 20), (120, 30)])
+    _, rej_l, _ = e_los.reset(seed=0, embodiment=emb)
+    _, rej_n, _ = e_nlos.reset(seed=0, embodiment=emb)
+    assert not rej_l and not rej_n
+    e_los.engine.ue_pos[0, 0] = e_los.engine.ue_pos.new_tensor([106.0, 106.0])
+    e_nlos.engine.ue_pos[0, 0] = e_nlos.engine.ue_pos.new_tensor([106.0, 106.0])
+    rx_los = float(e_los.engine.compute_rx_power(e_los.engine.ue_pos, e_los.engine.bs_pos, e_los.engine.bs_tx, e_los.engine.bs_active)[0, 0, 0].item())
+    rx_nlos = float(e_nlos.engine.compute_rx_power(e_nlos.engine.ue_pos, e_nlos.engine.bs_pos, e_nlos.engine.bs_tx, e_nlos.engine.bs_active)[0, 0, 0].item())
+    # 6 dB attenuation -> factor 10^(-0.6)
+    assert np.isclose(rx_nlos / rx_los, 10.0 ** (-0.6), rtol=1e-4)
+
+
+def test_validate_rejects_no_build_zones():
+    # Urban: building interior and SE canal rejected
+    cfg_u = make_config("dense_urban")
+    assert not E.validate_embodiment(design(cfg_u, [(32, 74), (110, 130), (120, 30)]), cfg_u)  # in tall building
+    assert not E.validate_embodiment(design(cfg_u, [(134, 13), (110, 130), (120, 30)]), cfg_u)  # in SE canal
+
+    # Suburban: park pond and house footprint rejected
+    cfg_s = make_config("suburban")
+    assert not E.validate_embodiment(design(cfg_s, [(38, 162), (95, 240), (105, 60)]), cfg_s)  # in pond
+    assert not E.validate_embodiment(design(cfg_s, [(34, 270), (95, 240), (105, 60)]), cfg_s)  # in house
+
+    # Motorway: expressway carriageway, cloverleaf loop, and river rejected
+    cfg_m = make_config("rural_highway")
+    assert not E.validate_embodiment(design(cfg_m, [(200, 198)]), cfg_m)  # on motorway junction
+    assert not E.validate_embodiment(design(cfg_m, [(168, 254)]), cfg_m)  # on NW cloverleaf loop
+    assert not E.validate_embodiment(design(cfg_m, [(180, 290)]), cfg_m)  # in river
+
+
+def test_renderer_caches_background():
+    env, _ = single("suburban", render_mode="rgb_array")
+    env.reset(seed=0)
+    _ = env.render()
+    key1, bg1 = env._renderer._bg_cache[0]
+    env.step(env.action_space.sample())
+    _ = env.render()
+    key2, bg2 = env._renderer._bg_cache[0]
+    assert key1 == key2 and bg1 is bg2
+    env.close()

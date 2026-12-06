@@ -59,5 +59,5 @@ At most two deliveries can happen per step (one per goal), so 1000 is an upper b
 
 ## Rendering
 
-With `render_mode="rgb_array"`, `render()` returns a tuple with one frame per copy, and `render(env_idx=i)` returns copy `i`'s frame alone. A frame draws the grid (30 px per cell), green goals, grey shelves (orange when requested) and blue robots (purple when carrying) with a white tick for their direction, above a text panel with the step and the episode's deliveries. Frame sizes are even, so they can go straight into an H.264 video.
+With `render_mode="rgb_array"`, `render()` returns a tuple with one frame per copy, and `render(env_idx=i)` returns copy `i`'s frame alone. A frame draws the 2× supersampled grid (`64 / 48 / 40` px per cell for Small / Medium / Congested), green goals, grey shelves (orange when requested) and blue robots (purple when carrying) with a white tick for their direction, above a text panel with the step, shelf count, and the episode's deliveries. Frame sizes are even, so they can go straight into an H.264 video.
 `render_mode="human"` shows one copy (copy 0 by default) in a Jumanji matplotlib window.

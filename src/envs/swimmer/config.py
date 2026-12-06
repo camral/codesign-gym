@@ -10,7 +10,8 @@ _ASSETS = os.path.join(os.path.dirname(__file__), "assets")
 
 @dataclass(frozen=True)
 class SwimmerConfig:
-    xml: str = "swimmer.xml"
+    scene_xml: str = "scene.xml"
+    robot_xml: str = "robot.xml"
     frame_skip: int = 4                    # v4 Swimmer frame_skip
     reset_noise_scale: float = 0.1         # v4 reset noise (uniform, qpos + qvel)
     ctrl_cost_weight: float = 1e-4         # v4 ctrl_cost_weight
@@ -24,8 +25,12 @@ class SwimmerConfig:
     nconmax: int | None = 4
 
     @property
-    def xml_path(self) -> str:
-        return os.path.join(_ASSETS, self.xml)
+    def scene_xml_path(self) -> str:
+        return os.path.join(_ASSETS, self.scene_xml)
+
+    @property
+    def robot_xml_path(self) -> str:
+        return os.path.join(_ASSETS, self.robot_xml)
 
 
 def make_config(setup: str | None = None, **overrides) -> SwimmerConfig:

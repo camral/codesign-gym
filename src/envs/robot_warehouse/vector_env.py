@@ -95,6 +95,7 @@ class RobotWarehouseVectorEnv(CoDesignVecEnv):
         self._vobs = jax.vmap(lambda s: self.env._make_observations(s.grid, s.agents, s.shelves))
         self._vstep = jax.vmap(self.env.step)
         self._build_batch = jax.jit(self._make_build_batch())
+        self._step_only = jax.jit(self._make_step_only())
         self._advance = jax.jit(self._make_advance())
 
         # runtime state
@@ -104,6 +105,8 @@ class RobotWarehouseVectorEnv(CoDesignVecEnv):
         self._autoreset = np.zeros(self.num_envs, dtype=bool)
         self._rejected = np.zeros(self.num_envs, dtype=bool)      # lanes whose last reset rejected their design
         self._returns = np.zeros(self.num_envs, dtype=np.float32)  # per-episode deliveries (for render)
+        self._font_cache: dict[int, Any] = {}
+        self._floor_cache = None
 
     # ------------------------------------------------------------------ #
     # Space construction
@@ -122,6 +125,15 @@ class RobotWarehouseVectorEnv(CoDesignVecEnv):
             states = self._vbuild(keys, masks)
             return states, self._vobs(states), states.action_mask
         return build_batch
+
+    def _make_step_only(self):
+        def step_only(states, actions):
+            step_states, ts = self._vstep(states, actions)
+            last = ts.last()
+            trunc = last & (step_states.step_count >= self._time_limit)
+            term = last & (~trunc)
+            return step_states, ts.observation.agents_view, ts.reward, term, trunc, step_states.action_mask
+        return step_only
 
     def _make_advance(self):
         def advance(states, actions, masks, newkeys, auto):
@@ -251,9 +263,12 @@ class RobotWarehouseVectorEnv(CoDesignVecEnv):
         # Base has already frozen/warned any transition embodiment (metadata: unsupported).
         a = jnp.asarray(np.asarray(actions), dtype=jnp.int32).reshape(self.num_envs, self.num_agents)
         auto = self._autoreset.copy()
-        states, view, reward, term, trunc, mask = self._advance(
-            self._states, a, self._design, self._next_keys(), jnp.asarray(auto)
-        )
+        if auto.any():
+            states, view, reward, term, trunc, mask = self._advance(
+                self._states, a, self._design, self._next_keys(), jnp.asarray(auto)
+            )
+        else:
+            states, view, reward, term, trunc, mask = self._step_only(self._states, a)
         self._states = states
         reward_np = np.asarray(reward, np.float32)
         term_np, trunc_np = np.asarray(term), np.asarray(trunc)
@@ -292,24 +307,43 @@ class RobotWarehouseVectorEnv(CoDesignVecEnv):
         cfg = self.cfg
         h, w = emb_mod.grid_size(cfg)
         step = int(np.asarray(self._states.step_count)[i])
+        placed = int(np.asarray(self._design[i]).sum()) if self._design is not None else cfg.num_shelves
         return [
-            f"{cfg.name}  ·  {cfg.num_shelves} shelves  ·  {self.num_agents} robots  ·  {h}x{w}",
-            f"requested {cfg.request_queue_size}/{cfg.num_shelves}  ·  step {step}/{self._time_limit}",
+            f"{cfg.name}  ·  {placed} shelves (min {cfg.num_shelves})  ·  {self.num_agents} robots  ·  {h}x{w}",
+            f"requested {cfg.request_queue_size}/{placed}  ·  step {step}/{self._time_limit}",
             f"delivered (return): {self._returns[i]:.0f}",
         ]
+
+    def _get_font(self, size: int):
+        font = self._font_cache.get(size)
+        if font is not None:
+            return font
+        from PIL import ImageFont
+        try:
+            import matplotlib
+            p = os.path.join(matplotlib.get_data_path(), "fonts", "ttf", "DejaVuSans.ttf")
+            font = ImageFont.truetype(p, size=size) if os.path.exists(p) else ImageFont.load_default(size=size)
+        except Exception:  # pragma: no cover
+            font = ImageFont.load_default()
+        self._font_cache[size] = font
+        return font
 
     def _overlay(self, frame: np.ndarray, i: int) -> np.ndarray:
         """Add the co-design status panel in a white band below the frame (clear of the grid)."""
         try:
-            from PIL import Image, ImageDraw, ImageFont
-            from matplotlib import font_manager
+            from PIL import Image, ImageDraw
         except Exception:  # pragma: no cover
             return frame
         base = Image.fromarray(np.ascontiguousarray(frame)).convert("RGB")
-        font = ImageFont.truetype(font_manager.findfont("DejaVu Sans"), size=max(16, base.height // 55))
         lines = self._overlay_lines(i)
-        pad = font.size // 2
-        lh = max(font.getbbox(ln)[3] for ln in lines) + pad
+        # Scale font to fit cleanly inside base.width with zero right-edge clipping.
+        fsize = max(14, min(20, base.width // 34))
+        font = self._get_font(fsize)
+        pad = max(8, fsize // 2)
+        while fsize > 11 and max(font.getbbox(ln)[2] for ln in lines) + 2 * pad > base.width:
+            fsize -= 1
+            font = self._get_font(fsize)
+        lh = max(font.getbbox(ln)[3] for ln in lines) + pad // 2 + 2
         band = lh * len(lines) + 2 * pad
 
         canvas = Image.new("RGB", (base.width, base.height + band), (255, 255, 255))
@@ -320,41 +354,66 @@ class RobotWarehouseVectorEnv(CoDesignVecEnv):
         return np.asarray(canvas)
 
     def _render_rgb(self, index):
-        """Draw a selected world directly on a raster canvas for evaluation video."""
+        """Draw a selected world directly on a high-res raster canvas (original visual style)."""
         from PIL import Image, ImageDraw
 
         state = self._display_state(index)
         h, w = self._gen.grid_size
-        scale = 30
-        canvas = Image.new("RGB", (w * scale + 1, h * scale + 1), "#f1f3f5")
+        # Higher resolution per cell (keeping original proportions & style), 2x supersampled.
+        scale = 64 if w <= 10 else (48 if w <= 16 else 40)
+        ss = 2
+        cell = scale * ss
+        gw, gh = w * cell + ss, h * cell + ss
+
+        if self._floor_cache is None:
+            floor = Image.new("RGB", (gw, gh), "#f1f3f5")
+            fdraw = ImageDraw.Draw(floor)
+            for row in range(h + 1):
+                fdraw.line((0, row * cell, w * cell, row * cell), fill="#cbd0d5", width=ss)
+            for col in range(w + 1):
+                fdraw.line((col * cell, 0, col * cell, h * cell), fill="#cbd0d5", width=ss)
+            for col, row in np.asarray(self._gen.goals):
+                fdraw.rectangle(
+                    (int(col) * cell + ss, int(row) * cell + ss, (int(col) + 1) * cell - ss, (int(row) + 1) * cell - ss),
+                    fill="#37a772",
+                )
+            self._floor_cache = floor
+
+        canvas = self._floor_cache.copy()
         draw = ImageDraw.Draw(canvas)
-        for row in range(h + 1):
-            draw.line((0, row * scale, w * scale, row * scale), fill="#cbd0d5")
-        for col in range(w + 1):
-            draw.line((col * scale, 0, col * scale, h * scale), fill="#cbd0d5")
-        for col, row in np.asarray(self._gen.goals):
-            draw.rectangle((int(col) * scale + 1, int(row) * scale + 1,
-                            (int(col) + 1) * scale - 1, (int(row) + 1) * scale - 1),
-                           fill="#37a772")
-        for row, col, requested in zip(state.shelves.position.x, state.shelves.position.y,
-                                       state.shelves.is_requested):
-            x, y = int(col) * scale, int(row) * scale
-            draw.rectangle((x + 5, y + 5, x + scale - 5, y + scale - 5),
-                           fill="#e88832" if requested else "#8f9aa6",
-                           outline="#374151")
+        spad = int(round(cell * (5.0 / 30.0)))
+        s_lw = max(1, int(round(ss * 1.1)))
+        for row, col, requested in zip(
+            state.shelves.position.x, state.shelves.position.y, state.shelves.is_requested
+        ):
+            x, y = int(col) * cell, int(row) * cell
+            draw.rectangle(
+                (x + spad, y + spad, x + cell - spad, y + cell - spad),
+                fill="#e88832" if requested else "#8f9aa6",
+                outline="#374151",
+                width=s_lw,
+            )
+
         directions = ((0, -1), (1, 0), (0, 1), (-1, 0))
+        rad = int(round(cell * (9.0 / 30.0)))
+        bar = int(round(cell * (10.0 / 30.0)))
         for row, col, direction, carrying in zip(
-                state.agents.position.x, state.agents.position.y,
-                state.agents.direction, state.agents.is_carrying):
-            x, y = int(col) * scale + scale // 2, int(row) * scale + scale // 2
-            draw.ellipse((x - 9, y - 9, x + 9, y + 9),
-                         fill="#8b5cf6" if carrying else "#2563eb", outline="white", width=2)
+            state.agents.position.x, state.agents.position.y, state.agents.direction, state.agents.is_carrying
+        ):
+            x, y = int(col) * cell + cell // 2, int(row) * cell + cell // 2
+            draw.ellipse(
+                (x - rad, y - rad, x + rad, y + rad),
+                fill="#8b5cf6" if carrying else "#2563eb",
+                outline="white",
+                width=max(2, int(round(2.0 * ss))),
+            )
             dx, dy = directions[int(direction)]
-            draw.line((x, y, x + dx * 10, y + dy * 10), fill="white", width=3)
-        frame = self._overlay(np.asarray(canvas), index)
+            draw.line((x, y, x + dx * bar, y + dy * bar), fill="white", width=max(2, int(round(3.0 * ss))))
+
+        hi_res = canvas.resize((gw // ss, gh // ss), resample=Image.Resampling.LANCZOS)
+        frame = self._overlay(np.asarray(hi_res), index)
         # H.264's default yuv420p format requires even frame dimensions.
-        return np.pad(frame, ((0, frame.shape[0] % 2), (0, frame.shape[1] % 2), (0, 0)),
-                      mode="edge")
+        return np.pad(frame, ((0, frame.shape[0] % 2), (0, frame.shape[1] % 2), (0, 0)), mode="edge")
 
     def render(self, env_idx=None):
         """Render via Jumanji's viewer with a thin co-design overlay. ``human`` shows env 0;

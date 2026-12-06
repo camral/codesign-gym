@@ -18,11 +18,13 @@ def build_vec(
     is_eval_env: bool = False,
     render_mode: str | None = None,
     n: int = 6,
+    device: str = "cpu",
     **cfg_overrides,
 ) -> LQStructureVectorEnv:
     """Build the vectorized LQ-structure env for a given setup.
 
     ``setup`` selects the controller regime (lqr / lqg / qp); ``n`` is the chain size;
+    ``device`` selects the PyTorch device (``"cpu"``, ``"cuda"``, ``"mps"``);
     remaining keyword args override :class:`LQConfig` fields.
     """
     cfg = make_config(setup, n=n, **cfg_overrides)
@@ -31,4 +33,5 @@ def build_vec(
         num_envs=num_envs,
         is_eval_env=is_eval_env,
         render_mode=render_mode,
+        device=device,
     )

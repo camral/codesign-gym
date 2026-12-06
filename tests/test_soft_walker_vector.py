@@ -631,9 +631,9 @@ def test_render3d_frame_without_physics(driver, terrain):
     if renderer is None:
         pytest.skip(f"no OpenGL context for Newton: {R3._unavailable}")
     try:
-        first = renderer.draw(bundle.fields["reference"], "x")
+        first = renderer.draw(bundle.fields["reference"], "x", travel=0.0)
         moved = np.asarray(bundle.fields["reference"], float) + np.eye(C.dim_of(driver))[1] * .01
-        second = renderer.draw(moved)
+        second = renderer.draw(moved, travel=0.0)
     finally:
         renderer.close()
     assert first.shape == (R3.HEIGHT, R3.WIDTH, 3) and first.dtype == np.uint8 and first.std() > 10

@@ -48,7 +48,10 @@ class HalfCheetahParallelEnv(ParallelMujocoEnv):
     # Model assembly + setup
     # ------------------------------------------------------------------ #
     def _build_base_spec(self) -> mujoco.MjSpec:
-        return mujoco.MjSpec.from_file(self.cfg.xml_path)
+        scene = mujoco.MjSpec.from_file(self.cfg.scene_xml_path)
+        robot = mujoco.MjSpec.from_file(self.cfg.robot_xml_path)
+        scene.attach(robot, prefix="", frame=scene.worldbody.add_frame())
+        return scene
 
     def _cache_addresses(self) -> None:
         m = self.m

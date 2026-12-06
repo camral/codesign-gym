@@ -50,14 +50,14 @@ def tx_budget_watts(cfg: MobileEnvConfig) -> float:
 def make_embodiment_space(cfg: MobileEnvConfig) -> spaces.Dict:
     """Build the ``embodiment_space``: ``num_bs`` (Discrete) + padded ``stations`` Box.
 
-    ``num_bs`` is ``Discrete(max_bs + 1)`` (values ``0..max_bs``); the ``min_bs``
-    floor is enforced in :func:`validate_embodiment`, not by the space itself.
+    ``num_bs`` is ``Discrete(max_bs - min_bs + 1, start=min_bs)`` so sampled
+    counts always lie inside the ``[min_bs, max_bs]`` budget.
     """
     m = cfg.max_bs
     low = np.tile(np.array([0.0, 0.0, cfg.tx_min], dtype=np.float32), (m, 1))
     high = np.tile(np.array([cfg.width, cfg.height, cfg.tx_max], dtype=np.float32), (m, 1))
     return spaces.Dict({
-        "num_bs": spaces.Discrete(m + 1),
+        "num_bs": spaces.Discrete(m - cfg.min_bs + 1, start=cfg.min_bs),
         "stations": spaces.Box(low=low, high=high, shape=(m, 3), dtype=np.float32),
     })
 
@@ -121,6 +121,11 @@ def validate_embodiment(embodiment: Mapping[str, Any], cfg: MobileEnvConfig) -> 
         d[np.diag_indices(num_bs)] = np.inf
         if np.min(d) < cfg.min_separation:
             return False
+
+    from .geometry import has_invalid_tower_placement
+
+    if has_invalid_tower_placement(active[:, :2], cfg):
+        return False
 
     return True
 

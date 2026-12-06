@@ -24,7 +24,15 @@ import codesign_gym as cg  # noqa: E402
 
 SMALL = dict(device="cpu", use_graph=False)
 
-PRESET_IDS = ["BallCatcher-Pitch", "BallCatcher-Arc", "BallCatcher-Fielding"]
+PRESET_IDS = [
+    "BallCatcher-Pitch",
+    "BallCatcher-Arc",
+    "BallCatcher-Fielding",
+    "BallCatcher-Overhead",
+    "BallCatcher-Spread",
+    "BallCatcher-OverheadPerturb",
+    "BallCatcher-OverheadPerturbSpread",
+]
 
 # Rocky's offsettable links: 6 legs (3 x hip+ankle) + 1 torso + 8 arm links
 # (link2/3/4/6 on both arms), each moving its far end along xyz -> 3 slots.

@@ -59,3 +59,7 @@ The best possible return is 0 (the chain at rest with no force). All setups add 
 | `applied_control` | The force after masking and clipping |
 | `n_actuators` | Number of actuators in the design |
 | `embodiment_rejected` | Rejection flag |
+
+## Rendering
+
+With `render_mode="rgb_array"`, `render()` returns a tuple of `1280×640` RGB frames (one per copy), and `render(env_idx=i)` draws copy `i` alone. The top panel renders a 2× supersampled mechanical schematic of the chain on a guide rail with roller wheels, parallel springs and dashpots scaled by stiffness `k` and damping `c`, equilibrium ticks, and live horizontal force arrows `u_i`; the bottom panels plot live displacements `q_i(t)` and the quadratic stage cost over the episode.

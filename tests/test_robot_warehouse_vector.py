@@ -267,3 +267,13 @@ def test_step_refuses_a_rejected_lane_until_reset():
     env.reset(seed=0, embodiment=[base, base])
     env.step(actions)
     env.close()
+
+
+def test_overlay_reports_actual_placed_shelf_count():
+    env, base = cg.make_vec("Warehouse-Small", num_envs=1)
+    denser = base.copy()
+    denser[np.flatnonzero(denser == 0)[:10]] = 1
+    env.reset(seed=0, embodiment=[denser])
+    lines = env._overlay_lines(0)
+    assert f"{int(denser.sum())} shelves" in lines[0]
+    env.close()

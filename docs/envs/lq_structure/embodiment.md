@@ -76,7 +76,7 @@ With `make_vec`, `validate_embodiment` returns a `(num_envs,)` bool array and ne
 
 ## Changing the size
 
-`n` sets the chain length, and other `LQConfig` fields can be overridden through `make`:
+`n` sets the chain length, and other `LQConfig` fields (plus `device="cpu" | "cuda" | "mps"` for the batched PyTorch engine) can be overridden through `make` / `make_vec`:
 
 ```python
 from codesign_gym import make

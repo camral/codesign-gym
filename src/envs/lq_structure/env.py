@@ -65,6 +65,7 @@ class LQStructureEnv(CoDesignEnv):
         self._emb: dict[str, np.ndarray] = self.base_embodiment
         self._plant: Plant | None = None
         self._x: np.ndarray | None = None
+        self._last_u: np.ndarray | None = None
         self._t: int = 0
         self._rejected: bool = False
 
@@ -119,7 +120,10 @@ class LQStructureEnv(CoDesignEnv):
         self._rejected = False
         self._build_plant(self._emb)
         self._x = self._sample_initial_state()
+        self._last_u = None
         self._t = 0
+        if self._renderer is not None:
+            self._renderer.reset_history(self._x)
 
         obs = self._observe()
         info = {"state": self._x.copy(), "embodiment": self._emb_copy(), "plant": self._plant_info()}
@@ -168,7 +172,10 @@ class LQStructureEnv(CoDesignEnv):
         # Process noise on velocities, advance the state.
         w = self._sample_process_noise()
         self._x = plant.step_state(x, u, w)
+        self._last_u = u.copy()
         self._t += 1
+        if self._renderer is not None:
+            self._renderer.record_step(self._x, stage_cost, reward)
 
         truncated = self._t >= self.cfg.horizon
         terminated = False
@@ -221,8 +228,9 @@ class LQStructureEnv(CoDesignEnv):
         if self.render_mode is None or self._plant is None or self._x is None:
             return None
         if self._renderer is None:
-            self._renderer = ChainRenderer(self.cfg.n, self.render_mode, fps=self.metadata["render_fps"])
-        return self._renderer.render(self._x, self._emb)
+            self._renderer = ChainRenderer(self.cfg.n, self.render_mode, fps=self.metadata["render_fps"], cfg=self.cfg)
+            self._renderer.reset_history(self._x)
+        return self._renderer.render(self._x, self._emb, applied_control=self._last_u, step=self._t)
 
     def close(self):
         if self._renderer is not None:

@@ -244,3 +244,32 @@ def test_partial_reset_touches_only_the_masked_lanes():
     np.testing.assert_array_equal(np.asarray(obs[1]), kept)
     assert not np.asarray(rejected).any() and env._autoreset.tolist() == [False, True]
     env.close()
+
+
+def test_torch_engine_zoh_parity_with_scipy_plant():
+    from envs.lq_structure.dynamics import Plant
+
+    venv, base = cg.make_vec("LQStructure-LQG", num_envs=2, n=5)
+    emb = {k: v.copy() for k, v in base.items()}
+    emb["masses"] = np.array([0.6, 1.8, 1.0, 2.0, 0.8])
+    emb["stiffness"] = np.array([4.5, 1.2, 3.8, 1.4, 4.1])
+    emb["damping"] = np.array([0.85, 0.15, 0.65, 0.20, 0.90])
+    emb["actuators"] = np.array([1, 0, 1, 0, 1], dtype=np.int8)
+    emb["sensors"] = np.array([1, 1, 0, 1, 0], dtype=np.int8)
+    _, _, info = venv.reset(seed=0, embodiment=[emb, None])
+    ref = Plant(emb["masses"], emb["stiffness"], emb["damping"], emb["actuators"], emb["sensors"], venv.cfg.dt)
+    got = info["plant"][0]
+    np.testing.assert_allclose(got["Ad"], ref.Ad, atol=1e-12)
+    np.testing.assert_allclose(got["Bd"], ref.Bd, atol=1e-12)
+    np.testing.assert_allclose(got["Gd"], ref.Gd, atol=1e-12)
+    np.testing.assert_allclose(got["Cs"], ref.Cs, atol=1e-12)
+    venv.close()
+
+
+def test_vector_render_env_idx():
+    venv, _ = cg.make_vec("LQStructure-QP", num_envs=2, n=4, render_mode="rgb_array")
+    venv.reset(seed=0)
+    venv.step(venv.action_space.sample())
+    frame = venv.render(env_idx=1)
+    assert isinstance(frame, np.ndarray) and frame.ndim == 3 and frame.shape[2] == 3
+    venv.close()

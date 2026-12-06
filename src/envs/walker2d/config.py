@@ -10,7 +10,8 @@ _ASSETS = os.path.join(os.path.dirname(__file__), "assets")
 
 @dataclass(frozen=True)
 class Walker2dConfig:
-    xml: str = "walker2d.xml"
+    scene_xml: str = "scene.xml"
+    robot_xml: str = "robot.xml"
     frame_skip: int = 4                    # v4 Walker2d frame_skip
     reset_noise_scale: float = 5e-3        # v4 reset noise (uniform, qpos + qvel)
     ctrl_cost_weight: float = 1e-3         # v4 ctrl_cost_weight
@@ -31,8 +32,12 @@ class Walker2dConfig:
     nconmax: int | None = 16
 
     @property
-    def xml_path(self) -> str:
-        return os.path.join(_ASSETS, self.xml)
+    def scene_xml_path(self) -> str:
+        return os.path.join(_ASSETS, self.scene_xml)
+
+    @property
+    def robot_xml_path(self) -> str:
+        return os.path.join(_ASSETS, self.robot_xml)
 
 
 def make_config(setup: str | None = None, **overrides) -> Walker2dConfig:

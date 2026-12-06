@@ -358,3 +358,79 @@ def test_base_car_has_the_stock_yaw_inertia():
     cfg = make_config("levine")
     params = E.design_to_param_vector(np.asarray(E.base_embodiment(cfg), np.float32)[None], cfg)[0]
     assert params[2] == pytest.approx(0.04712, rel=1e-3)          # [m, mu_eff, I, lf, lr, a_max, C_Sf, C_Sr]
+
+
+def test_fast_collisions_matches_upstream_exact():
+    """Local-patch collision check must match upstream brute-force collision_map bit-for-bit."""
+    import jax
+    import jax.numpy as jnp
+
+    rng = np.random.default_rng(123)
+    for env_id in IDS:
+        env, _ = cg.make_vec(env_id, num_envs=1)
+        try:
+            env.reset(seed=0)
+            base_state = jax.tree_util.tree_map(lambda x: x[0], env._states)
+            # Sample poses near occupied walls, on track, and out of bounds
+            pcs = np.asarray(env._env.pixel_centers)
+            idx = rng.integers(0, len(pcs), size=60)
+            jitter = rng.uniform(-0.45, 0.45, size=(60, 2))
+            xy = pcs[idx] + jitter
+            oob = np.array([[-999.0, -999.0], [999.0, 999.0], [0.0, 999.0]], dtype=np.float32)
+            xy = np.vstack([xy, oob]).astype(np.float32)
+            thetas = rng.uniform(-np.pi, np.pi, size=len(xy)).astype(np.float32)
+
+            fast_fn = jax.jit(env._fast_collisions)
+            for (x, y), th in zip(xy, thetas):
+                cart = base_state.cartesian_states.at[0, 0].set(x).at[0, 1].set(y).at[0, 4].set(th)
+                st = base_state.replace(cartesian_states=cart, collisions=jnp.zeros((1,), dtype=bool))
+                ref = bool(env._env._collisions(st).collisions[0])
+                got = bool(fast_fn(st).collisions[0])
+                assert got == ref, f"{env_id} mismatch at ({x:.3f}, {y:.3f}, {th:.3f}): got={got}, ref={ref}"
+        finally:
+            env.close()
+
+
+def test_viewer_out_of_bounds_crop_and_hud_negative_progress():
+    env, _ = cg.make_vec("Racing-Spielberg", num_envs=1, render_mode="rgb_array")
+    try:
+        env.reset(seed=0)
+        # Render once to initialize viewer
+        f0 = env.render(env_idx=0)
+        assert f0.shape == (840, 840, 3) and f0.dtype == np.uint8
+        # Extreme out-of-bounds car coordinates must not crash or return wrong shape
+        for x, y in ((-1e4, -1e4), (1e4, 1e4), (-1e4, 1e4), (1e4, -1e4)):
+            f_oob = env._viewer.frame(x, y, 0.25, lines=["test"])
+            assert f_oob.shape == (840, 840, 3) and f_oob.dtype == np.uint8
+        # Slight reverse from spawn should not wrap to ~343 m
+        s_now = float(np.asarray(env._states.frenet_states)[0, 0, 0])
+        env._start_s[0] = s_now + 0.05
+        lines = env._overlay_lines(0)
+        assert "progress -0.1/" in lines[-1] or "progress -0.0/" in lines[-1]
+    finally:
+        env.close()
+
+
+def test_step_vectorized_batch_embodiment_validation():
+    env, base = cg.make_vec("Racing-Spielberg", num_envs=4)
+    try:
+        env.reset(seed=0)
+        sp = env.embodiment_space
+        valid = np.stack([
+            base,
+            sp.low.copy(),
+            sp.high.copy(),
+            0.5 * (sp.low + sp.high),
+        ]).astype(np.float32)
+        a = np.zeros((4, 2), np.float32)
+        _, _, _, _, info = env.step(a, embodiment=valid)
+        np.testing.assert_allclose(info["design"], valid)
+
+        bad = valid.copy()
+        bad[1, 0] = -1.0
+        bad[3, 4] = 9.0
+        with pytest.raises(ValueError, match=r"lanes \[1, 3\]"):
+            env.step(a, embodiment=bad)
+        np.testing.assert_allclose(env._designs, valid)
+    finally:
+        env.close()

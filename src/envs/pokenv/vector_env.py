@@ -90,15 +90,12 @@ class PokenvVectorEnv(CoDesignVecEnv):
     def _validate_embodiment(self, embodiment: Any) -> np.ndarray:
         """Validate a batch of designs; returns a boolean array of shape ``(num_envs,)``.
 
-        Not on the hot path -- called before a reset to screen designs -- so a per-env round-trip
-        to the workers is acceptable.
+        Dispatches the whole batch in one ``validate_embodiments`` call so Showdown's validator
+        checks all candidates together instead of N serial worker round-trips.
         """
         designs = self._designs(embodiment)
-        valid = [
-            bool(self._sharded.env_method("validate_embodiment", design, indices=index)[0])
-            for index, design in enumerate(designs)
-        ]
-        return np.asarray(valid, dtype=bool)
+        reasons = self._sharded.env_method("validate_embodiments", designs, indices=0)[0]
+        return np.asarray([reason is None for reason in reasons], dtype=bool)
 
     def _designs(self, embodiment: Any) -> list:
         """One team per env: ``None`` (or a ``None`` entry) is that env's base team, as in the other envs. The
@@ -113,8 +110,12 @@ class PokenvVectorEnv(CoDesignVecEnv):
         # Every lane resets together: a new team for some lanes means a new team (or the same one) for all. The
         # package's lanes autoreset on their own (SAME_STEP), so a mask is only ever an early reset, which it lacks.
         options = dict(options or {})
-        if "reset_mask" in options and not np.asarray(options.pop("reset_mask"), dtype=bool).all():
-            raise NotImplementedError("Pokenv resets every lane together; pass no reset_mask (or an all-True one)")
+        if "reset_mask" in options:
+            mask = np.asarray(options.pop("reset_mask"))
+            if mask.shape != (self.num_envs,) or mask.dtype != np.bool_:
+                raise ValueError(f"reset_mask must be a bool array of shape ({self.num_envs},)")
+            if not mask.all():
+                raise NotImplementedError("Pokenv resets every lane together; pass no reset_mask (or an all-True one)")
         # Each team goes in through its env's reset options, as the package's own embodiment argument does.
         per_env = [{**options, "embodiment": design} for design in self._designs(embodiment)]
         obs, infos, rejected = self._venv.reset(seed=lane_seeds(seed, self.num_envs), options=per_env)
@@ -135,8 +136,14 @@ class PokenvVectorEnv(CoDesignVecEnv):
             )
         return result
 
-    def render(self):
-        return self._replay_html if self.render_mode == "html" else None
+    def render(self, env_idx: int | None = None):
+        if env_idx is not None and not 0 <= int(env_idx) < self.num_envs:
+            raise IndexError("env_idx out of range")
+        if self.render_mode != "html":
+            return None
+        if env_idx is not None:
+            return self._replay_html[int(env_idx)]
+        return self._replay_html
 
     def close(self, **kwargs):
         self._venv.close(**kwargs)

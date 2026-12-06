@@ -1,53 +1,65 @@
-"""Codesign-aware synchronous vectorized mobile-env environment.
+"""Codesign-aware natively vectorized mobile-env environment backed by PyTorch.
 
-``MobileEnvVectorEnv`` holds ``num_envs`` independent
-:class:`~envs.mobile_env.env.MobileEnvCoDesign` instances (each a ``CoDesignEnv``)
-and plumbs a batch of embodiments (base-station deployments) through both
-``reset`` and ``step`` -- Gymnasium's generic vector wrappers forward only
-``actions`` and cannot carry a batch of designs. It is the native vectorization
-for this env; ``codesign_gym.make_vec`` returns it directly. mobile-env has no
-native vectorization, so per-step compute loops over the sub-envs.
-
-  - ``reset(embodiment=...)`` and ``step(actions, embodiment=...)`` accept a batch
-    of designs: ``None`` (all base), a single embodiment dict (broadcast), or a
-    list of ``num_envs`` dicts (entries may be ``None``).
-  - ``reset`` returns ``embodiment_rejected`` as a boolean array of shape
-    ``(num_envs,)``; a per-env rejection leaves that env invalid (a later step on
-    it raises).
-
-Base stations are fixed per episode, so an ``embodiment`` supplied to ``step`` is
-ignored by each sub-env (with a warning on every such call) rather than applied
-mid-episode. Autoreset follows Gymnasium's >=1.0 semantics: an env that finished
-on step ``t`` is reset on ``t+1`` (its action ignored that step), reinstalling the
-embodiment it was running.
+``MobileEnvVectorEnv`` runs all ``num_envs`` lanes simultaneously in
+:class:`~envs.mobile_env.torch_engine.TorchMobileEngine` on CPU or GPU, and
+plumbs a batch of embodiments (base-station deployments) through ``reset`` and
+``step``.
 """
 
 from __future__ import annotations
 
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
-import numpy as np
 import gymnasium as gym
+import numpy as np
+import torch
+from gymnasium import spaces
 
 from core.codesign_vec_env import CoDesignVecEnv
 from core.embodiment_batch import split_dict_designs
 from core.seeding import lane_seeds
 
-from .config import MobileEnvConfig
-from .env import MobileEnvCoDesign
 from . import embodiment as emb_mod
+from .config import MobileEnvConfig
+from .render import NetworkRenderer
+from .torch_engine import TorchMobileEngine
 
-# A batched embodiment: None, a single embodiment dict, or a sequence of per-env
-# dicts (entries may be None).
-BatchedEmb = Union[None, Mapping[str, Any], Sequence[Optional[Mapping[str, Any]]]]  # a Mapping may also be stacked per env
+BatchedEmb = Union[None, Mapping[str, Any], Sequence[Optional[Mapping[str, Any]]]]
+
+
+def _validate_single_embodiment(
+    embodiment: Any,
+    emb_space: spaces.Space,
+    cfg: MobileEnvConfig,
+) -> Optional[emb_mod.EmbType]:
+    """Validate one embodiment against space + network rules; return normalized or None."""
+    if not isinstance(embodiment, Mapping) or set(embodiment) != set(emb_mod.EMBODIMENT_KEYS):
+        return None
+    try:
+        coerced = {
+            "num_bs": np.asarray(embodiment["num_bs"]),
+            "stations": np.asarray(embodiment["stations"], dtype=np.float32),
+        }
+    except (TypeError, ValueError):
+        return None
+    if not emb_space.contains(coerced):
+        return None
+    if not emb_mod.validate_embodiment(coerced, cfg):
+        return None
+    return {
+        "num_bs": int(coerced["num_bs"]),
+        "stations": np.array(coerced["stations"], dtype=np.float32),
+    }
 
 
 class MobileEnvVectorEnv(CoDesignVecEnv):
-    """Synchronous batch of mobile-env co-design environments."""
+    """Natively batched PyTorch mobile-env co-design environment (CPU & GPU)."""
 
-    # Base stations are fixed for an episode -> no transition-level embodiment changes.
-    metadata = {"autoreset_mode": gym.vector.AutoresetMode.NEXT_STEP, "supports_transition_embodiment": False,
-                "render_modes": ["human", "rgb_array"]}
+    metadata = {
+        "autoreset_mode": gym.vector.AutoresetMode.NEXT_STEP,
+        "supports_transition_embodiment": False,
+        "render_modes": ["human", "rgb_array"],
+    }
 
     def __init__(
         self,
@@ -56,62 +68,77 @@ class MobileEnvVectorEnv(CoDesignVecEnv):
         cfg: MobileEnvConfig,
         is_eval_env: bool = False,
         render_mode: Optional[str] = None,
+        device: str | torch.device = "cpu",
     ) -> None:
         if num_envs < 1:
             raise ValueError("num_envs must be >= 1")
+        if render_mode is not None and render_mode not in self.metadata["render_modes"]:
+            raise ValueError(f"unsupported render_mode {render_mode!r}")
+
         self.render_mode = render_mode
         self.cfg = cfg
-        self.envs: List[MobileEnvCoDesign] = [
-            MobileEnvCoDesign(
-                cfg,
-                is_eval_env=is_eval_env,
-                render_mode=render_mode,
-            )
-            for _ in range(num_envs)
-        ]
-        # Codesign extension: spaces/embodiment are shared across sub-envs.
+        self.device = torch.device(device)
+        self.num_ues = int(cfg.num_ues)
+        self.max_bs = int(cfg.max_bs)
+
+        emb_space = emb_mod.make_embodiment_space(cfg)
+        base_emb = emb_mod.base_embodiment(cfg)
+        obs_space = spaces.Box(
+            low=-1.0,
+            high=1.0,
+            shape=(self.num_ues * (2 * self.max_bs + 1),),
+            dtype=np.float32,
+        )
+        act_space = spaces.MultiDiscrete([self.max_bs + 1] * self.num_ues)
+
         super().__init__(
             num_envs,
-            self.envs[0].observation_space,
-            self.envs[0].action_space,
-            self.envs[0].embodiment_space,
-            self.envs[0].base_embodiment,
+            obs_space,
+            act_space,
+            emb_space,
+            base_emb,
             is_eval_env=is_eval_env,
         )
 
+        self.engine = TorchMobileEngine(num_envs, cfg, device=self.device)
+        self._renderer: Optional[NetworkRenderer] = NetworkRenderer(cfg) if render_mode is not None else None
+        self._np_rng = np.random.default_rng()
+
+        self._has_reset = False
+        self._valid = np.zeros(self.num_envs, dtype=bool)
         self._autoreset = np.zeros(self.num_envs, dtype=bool)
-        # Each lane's latest obs/info, what a partial reset returns for the lanes it leaves alone.
-        self._last_obs: list = [None] * self.num_envs
-        self._last_info: list = [{}] * self.num_envs
+        self._last_obs: Optional[np.ndarray] = None
+        self._last_num_bs = np.zeros(self.num_envs, dtype=np.int64)
+        self._last_action_mask = np.zeros((self.num_envs, self.num_ues, self.max_bs + 1), dtype=bool)
+        self._last_action_mask[:, :, 0] = True
         self._current_embodiments: List[Optional[emb_mod.EmbType]] = [None] * self.num_envs
 
     # ------------------------------------------------------------------ #
     # Codesign API helpers
     # ------------------------------------------------------------------ #
     def _validate_embodiment(self, embodiment: BatchedEmb) -> np.ndarray:
-        """Validate a batch of designs; returns a boolean array of shape (num_envs,).
-
-        A ``None`` entry (no design supplied for that env) validates as True.
-        """
+        """Validate a batch of designs; returns a boolean array of shape ``(num_envs,)``."""
         try:
             embs = self._split_embodiment(embodiment)
-        except (TypeError, ValueError):     # not a design batch at all: every lane is invalid, never raise
+        except (TypeError, ValueError):
             return np.zeros(self.num_envs, dtype=bool)
-        valid = []
-        for env, emb in zip(self.envs, embs):
+        valid = np.zeros(self.num_envs, dtype=bool)
+        for i, emb in enumerate(embs):
             if emb is None:
-                valid.append(True)
-                continue
-            try:
-                valid.append(bool(env.validate_embodiment(emb)))
-            except (TypeError, ValueError, KeyError):
-                valid.append(False)
-        return np.asarray(valid, dtype=bool)
+                valid[i] = True
+            else:
+                valid[i] = _validate_single_embodiment(emb, self.embodiment_space, self.cfg) is not None
+        return valid
 
     def _split_embodiment(self, embodiment: BatchedEmb) -> List[Optional[emb_mod.EmbType]]:
-        """Normalize any accepted batched-embodiment form to a length-N list of per-env dicts (or ``None``);
-        see :func:`core.embodiment_batch.split_dict_designs`."""
         return split_dict_designs(embodiment, self.num_envs, {"num_bs": 0, "stations": 2})
+
+    def _draw_lane_seeds(self, seed: Any) -> np.ndarray:
+        raw = lane_seeds(seed, self.num_envs)
+        out = np.empty(self.num_envs, dtype=np.int64)
+        for i, s in enumerate(raw):
+            out[i] = int(self._np_rng.integers(2**31 - 1)) if s is None else int(s)
+        return out
 
     # ------------------------------------------------------------------ #
     # reset
@@ -123,40 +150,94 @@ class MobileEnvVectorEnv(CoDesignVecEnv):
         options: Optional[dict] = None,
         embodiment: BatchedEmb = None,
     ) -> Tuple[np.ndarray, np.ndarray, dict]:
-        """Reset all sub-envs, optionally installing a batch of designs.
-
-        Returns ``(obs, embodiment_rejected, info)`` with batched observations and
-        a boolean rejection array of shape ``(num_envs,)``.
-        """
-        seeds = self._seed_list(seed)
-        embs = self._split_embodiment(embodiment)
-
         options = dict(options or {})
         mask = np.ones(self.num_envs, dtype=bool)
         if "reset_mask" in options:
             mask = np.asarray(options.pop("reset_mask"), dtype=bool)
             if mask.shape != (self.num_envs,):
                 raise ValueError("reset_mask must have shape (num_envs,)")
-            if any(o is None for o, keep in zip(self._last_obs, ~mask) if keep):
+            if not self._has_reset or self._last_obs is None:
                 raise ValueError("a full reset is required before a partial reset")
 
-        obs_list, infos = [], []
-        rejected = np.zeros(self.num_envs, dtype=bool)
-        for i, env in enumerate(self.envs):
-            if not mask[i]:                 # left alone: current obs, pending autoreset kept
-                obs_list.append(self._last_obs[i])
-                infos.append(self._last_info[i])
-                continue
-            o, rejected_i, info = env.reset(seed=seeds[i], options=options, embodiment=embs[i])
-            obs_list.append(o)
-            infos.append(info)
-            rejected[i] = bool(rejected_i)
-            self._current_embodiments[i] = None if rejected_i else env._embodiment
-            self._autoreset[i] = False
-            self._last_obs[i], self._last_info[i] = o, info
+        if seed is not None:
+            parsed = lane_seeds(seed, self.num_envs)
+            # Re-seed np_rng deterministically when a full integer seed is given so subsequent unseeded resets are well-defined.
+            if isinstance(seed, (int, np.integer)):
+                self._np_rng = np.random.default_rng(int(seed) & 0xFFFFFFFF)
+            seeds_np = np.array(
+                [int(self._np_rng.integers(2**31 - 1)) if s is None else int(s) for s in parsed],
+                dtype=np.int64,
+            )
+        else:
+            seeds_np = self._np_rng.integers(0, 2**31 - 1, size=self.num_envs, dtype=np.int64)
 
-        obs = np.stack(obs_list).astype(np.float32)
-        return obs, rejected, self._stack_infos(infos)
+        embs = self._split_embodiment(embodiment)
+        rejected = np.zeros(self.num_envs, dtype=bool)
+        num_bs_np = np.zeros(self.num_envs, dtype=np.int64)
+        stations_np = np.zeros((self.num_envs, self.max_bs, 3), dtype=np.float32)
+
+        apply_mask = np.zeros(self.num_envs, dtype=bool)
+        for i in range(self.num_envs):
+            if not mask[i]:
+                continue
+            raw_emb = embs[i]
+            if raw_emb is None:
+                norm = emb_mod.base_embodiment(self.cfg)
+            else:
+                norm = _validate_single_embodiment(raw_emb, self.embodiment_space, self.cfg)
+            if norm is None:
+                rejected[i] = True
+                self._valid[i] = False
+                self._current_embodiments[i] = None
+                self._autoreset[i] = False
+            else:
+                apply_mask[i] = True
+                self._valid[i] = True
+                self._current_embodiments[i] = norm
+                self._autoreset[i] = False
+                num_bs_np[i] = norm["num_bs"]
+                stations_np[i] = norm["stations"]
+
+        if apply_mask.any():
+            obs_t, am_t = self.engine.reset(
+                mask=torch.as_tensor(apply_mask, dtype=torch.bool, device=self.device),
+                num_bs=torch.as_tensor(num_bs_np, dtype=torch.int64, device=self.device),
+                stations=torch.as_tensor(stations_np, dtype=torch.float32, device=self.device),
+                seeds=torch.as_tensor(seeds_np, dtype=torch.int64, device=self.device),
+            )
+            obs_engine = obs_t.detach().cpu().numpy()
+            am_engine = am_t.detach().cpu().numpy()
+        else:
+            obs_engine = np.zeros((self.num_envs, self.num_ues * (2 * self.max_bs + 1)), dtype=np.float32)
+            am_engine = np.zeros((self.num_envs, self.num_ues, self.max_bs + 1), dtype=bool)
+
+        if self._last_obs is None:
+            obs = np.zeros((self.num_envs, self.num_ues * (2 * self.max_bs + 1)), dtype=np.float32)
+        else:
+            obs = self._last_obs.copy()
+
+        for i in range(self.num_envs):
+            if not mask[i]:
+                continue
+            if rejected[i]:
+                obs[i] = 0.0
+                self._last_num_bs[i] = 0
+                self._last_action_mask[i] = False
+            else:
+                obs[i] = obs_engine[i]
+                self._last_num_bs[i] = num_bs_np[i]
+                self._last_action_mask[i] = am_engine[i]
+                if self._renderer is not None:
+                    self._renderer.record_step(i, 0, -1.0)
+
+        self._has_reset = True
+        self._last_obs = obs
+        info = {
+            "embodiment_rejected": rejected.copy(),
+            "num_bs": self._last_num_bs.copy(),
+            "action_mask": self._last_action_mask.copy(),
+        }
+        return obs, rejected, info
 
     # ------------------------------------------------------------------ #
     # step
@@ -166,66 +247,85 @@ class MobileEnvVectorEnv(CoDesignVecEnv):
         actions: np.ndarray,
         embodiment: BatchedEmb = None,
     ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict]:
-        """Step all sub-envs; autoreset finished ones (Gymnasium >=1.0 semantics).
+        if not self._has_reset or np.any(~self._valid & ~self._autoreset):
+            raise RuntimeError(
+                "step() called on an invalid environment (embodiment was rejected "
+                "at reset, or reset was never called)."
+            )
 
-        ``actions`` has shape ``(num_envs, num_ues)``. Returns stacked
-        ``(obs, rewards, terminateds, truncateds, info)``.
-        """
-        actions = np.asarray(actions)
-        embs = self._split_embodiment(embodiment)
+        autoreset_mask = self._autoreset.copy()
+        obs_t, rew_t, term_t, trunc_t = self.engine.step(actions)
+        obs = obs_t.detach().cpu().numpy()
+        rewards = rew_t.detach().cpu().numpy().astype(np.float32)
+        terms = term_t.detach().cpu().numpy().astype(bool)
+        truncs = trunc_t.detach().cpu().numpy().astype(bool)
 
-        obs_list, infos = [], []
-        rewards = np.zeros(self.num_envs, dtype=np.float32)
-        terms = np.zeros(self.num_envs, dtype=bool)
-        truncs = np.zeros(self.num_envs, dtype=bool)
-        for i, env in enumerate(self.envs):
-            if self._autoreset[i]:
-                # New episode: ignore the action; reinstall the embodiment this env
-                # was running (transition-level changes are unsupported here).
-                emb_i = self._current_embodiments[i]
-                o, rejected_i, info = env.reset(embodiment=emb_i)
-                info["embodiment_rejected"] = bool(rejected_i)
-                self._current_embodiments[i] = None if rejected_i else env._embodiment
-                self._autoreset[i] = False
-            else:
-                o, r, term, trunc, info = env.step(actions[i], embodiment=embs[i])
-                rewards[i] = r
-                terms[i] = term
-                truncs[i] = trunc
-                self._autoreset[i] = term or trunc
-            obs_list.append(o)
-            infos.append(info)
-            self._last_obs[i], self._last_info[i] = o, info
+        if autoreset_mask.any():
+            num_bs_np = np.zeros(self.num_envs, dtype=np.int64)
+            stations_np = np.zeros((self.num_envs, self.max_bs, 3), dtype=np.float32)
+            seeds_np = self._np_rng.integers(0, 2**31 - 1, size=self.num_envs, dtype=np.int64)
+            for i in np.flatnonzero(autoreset_mask):
+                emb_i = self._current_embodiments[i] or emb_mod.base_embodiment(self.cfg)
+                num_bs_np[i] = emb_i["num_bs"]
+                stations_np[i] = emb_i["stations"]
+                self._last_num_bs[i] = emb_i["num_bs"]
+                self._valid[i] = True
 
-        obs = np.stack(obs_list).astype(np.float32)
-        return obs, rewards, terms, truncs, self._stack_infos(infos)
+            rst_obs_t, rst_am_t = self.engine.reset(
+                mask=torch.as_tensor(autoreset_mask, dtype=torch.bool, device=self.device),
+                num_bs=torch.as_tensor(num_bs_np, dtype=torch.int64, device=self.device),
+                stations=torch.as_tensor(stations_np, dtype=torch.float32, device=self.device),
+                seeds=torch.as_tensor(seeds_np, dtype=torch.int64, device=self.device),
+            )
+            rst_obs = rst_obs_t.detach().cpu().numpy()
+            rst_am = rst_am_t.detach().cpu().numpy()
 
-    def render(self):
-        """Render every sub-env; returns a tuple of per-env frames (Gymnasium API)."""
-        return tuple(env.render() for env in self.envs)
+            obs[autoreset_mask] = rst_obs[autoreset_mask]
+            self._last_action_mask[autoreset_mask] = rst_am[autoreset_mask]
+            rewards[autoreset_mask] = 0.0
+            terms[autoreset_mask] = False
+            truncs[autoreset_mask] = False
+            self._autoreset[autoreset_mask] = False
 
-    # ------------------------------------------------------------------ #
-    # utilities
-    # ------------------------------------------------------------------ #
-    def _seed_list(self, seed) -> List[Optional[int]]:
-        return lane_seeds(seed, self.num_envs)
+        # Lanes that terminated/truncated this step will autoreset on the next step.
+        stepped_mask = ~autoreset_mask
+        self._autoreset[stepped_mask] = terms[stepped_mask] | truncs[stepped_mask]
 
-    @staticmethod
-    def _stack_infos(infos: List[dict]) -> dict:
-        """Aggregate per-env info dicts: scalar keys -> arrays, ``action_mask`` ->
-        a stacked ``(num_envs, ...)`` array, everything else -> lists."""
-        out: Dict[str, Any] = {}
-        keys = set().union(*(d.keys() for d in infos)) if infos else set()
-        for k in keys:
-            vals = [d.get(k, None) for d in infos]
-            if k == "action_mask" and all(isinstance(v, np.ndarray) for v in vals):
-                out[k] = np.stack(vals)
-            elif all(isinstance(v, (int, float, bool, np.floating, np.integer)) for v in vals):
-                out[k] = np.array(vals)
-            else:
-                out[k] = vals
-        return out
+        if self._renderer is not None:
+            steps_np = self.engine.step_count.detach().cpu().numpy()
+            utils_np = self.engine.last_util.mean(dim=-1).detach().cpu().numpy()
+            conns_np = self.engine.conn.any(dim=-1).sum(dim=-1).detach().cpu().numpy()
+            drs_np = (self.engine.last_rates.sum(dim=(-1, -2)) / max(1, self.num_ues)).detach().cpu().numpy()
+            for i in range(self.num_envs):
+                self._renderer.record_step(i, int(steps_np[i]), float(utils_np[i]), int(conns_np[i]), float(drs_np[i]))
+
+        self._last_obs = obs
+        info = {
+            "embodiment_rejected": np.zeros(self.num_envs, dtype=bool),
+            "num_bs": self._last_num_bs.copy(),
+            "action_mask": self._last_action_mask.copy(),
+            "mean_utility": rewards.copy(),
+        }
+        return obs, rewards, terms, truncs, info
+
+    def render(self, env_idx: Optional[int] = None):
+        """Render every sub-env (returns tuple) or a single ``env_idx`` frame."""
+        if not self._has_reset:
+            if env_idx is not None:
+                return None
+            return (None,) * self.num_envs
+        if self._renderer is None:
+            self._renderer = NetworkRenderer(self.cfg)
+        if env_idx is not None:
+            frame = self._renderer.render_lane(self.engine, int(env_idx))
+            if self.render_mode == "human":
+                self._renderer.show_human(frame)
+            return frame
+        frames = tuple(self._renderer.render_lane(self.engine, i) for i in range(self.num_envs))
+        if self.render_mode == "human" and len(frames) > 0:
+            self._renderer.show_human(frames[0])
+        return frames
 
     def close_extras(self, **kwargs):
-        for env in self.envs:
-            env.close()
+        if self._renderer is not None:
+            self._renderer.close()

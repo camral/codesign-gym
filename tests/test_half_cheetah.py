@@ -32,7 +32,8 @@ def test_camera_uses_stock_tracking_view():
     from envs.half_cheetah.half_cheetah_env import HalfCheetahParallelEnv
 
     env = object.__new__(HalfCheetahParallelEnv)
-    env.m = mujoco.MjModel.from_xml_path(HalfCheetahConfig().xml_path)
+    env.cfg = HalfCheetahConfig()
+    env.m = env._build_base_spec().compile()
     camera = mujoco.MjvCamera()
     mujoco.mjv_defaultFreeCamera(env.m, camera)
     env._setup_camera(camera)

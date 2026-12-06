@@ -4,7 +4,7 @@ The design is the base-station deployment: how many stations to build, where, an
 
 | Key | Space | Meaning |
 |---|---|---|
-| `num_bs` | `Discrete(max_bs + 1)`, int | Number of stations built; must be in `[min_bs, max_bs]` |
+| `num_bs` | `Discrete(max_bs - min_bs + 1, start=min_bs)`, int | Number of stations built; in `[min_bs, max_bs]` |
 | `stations` | `Box((max_bs, 3), float32)` | Row `i` is station `i`: `(x, y, tx)` |
 
 Only the first `num_bs` rows are built. The remaining rows are padding and are ignored, but keep them inside the box (the base design fills them with `(0, 0, tx_min)`).
@@ -76,7 +76,7 @@ env.close()
 - keys other than `num_bs` and `stations`,
 - `num_bs` outside `[min_bs, max_bs]`,
 - `stations` not of shape `(max_bs, 3)`, or containing NaN or infinity,
-- a built station outside the map or outside `[tx_min, tx_max]`,
+- a built station outside the map, inside a structural no-build zone (buildings, house footprints, motorway lanes/ramps, or water), or outside `[tx_min, tx_max]`,
 - a total transmit power above the budget,
 - two built stations closer than `min_separation` (off by default).
 
@@ -102,6 +102,8 @@ With `make_vec`, `validate_embodiment` returns a `(num_envs,)` bool array and ne
 | `width`, `height` | Map size |
 | `ep_max_time` | Episode length (default 100) |
 | `seed_positions`, `seed_tx` | The base design's station positions and power |
+| `device` | PyTorch device (`"cpu"`, `"cuda"`, `"mps"`; default `"cpu"`) |
+| `interference_factor`, `handover_overhead`, `spatial_prior` | Channel SINR interference, handover throughput drop, and mobility prior |
 
 ```python
 from codesign_gym import make

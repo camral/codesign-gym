@@ -118,7 +118,18 @@ def test_validate_embodiment_accepts_none(vec):
 def test_partial_reset_is_refused_and_a_full_mask_is_a_full_reset(vec):
     venv, _ = vec
     assert venv.metadata["supports_partial_reset"] is False
+    with pytest.raises(ValueError, match="reset_mask"):
+        venv.reset(options={"reset_mask": np.array([1, 1])})
+    with pytest.raises(ValueError, match="reset_mask"):
+        venv.reset(options={"reset_mask": np.ones(NUM_ENVS + 1, bool)})
     with pytest.raises(NotImplementedError, match="every lane together"):
         venv.reset(options={"reset_mask": np.array([True, False])})
     _obs, rejected, _infos = venv.reset(seed=0, options={"reset_mask": np.ones(NUM_ENVS, bool)})
     assert rejected.shape == (NUM_ENVS,) and not rejected.any()
+
+
+def test_render_accepts_env_idx_and_checks_bounds(vec):
+    venv, _ = vec
+    assert venv.render(env_idx=0) is None
+    with pytest.raises(IndexError):
+        venv.render(env_idx=NUM_ENVS)

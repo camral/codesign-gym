@@ -15,7 +15,8 @@ _ASSETS = os.path.join(os.path.dirname(__file__), "assets")
 
 @dataclass(frozen=True)
 class HumanoidConfig:
-    xml: str = "humanoid.xml"
+    scene_xml: str = "scene.xml"
+    robot_xml: str = "robot.xml"
     frame_skip: int = 5                     # v4 Humanoid frame_skip
     reset_noise_scale: float = 1e-2         # v4 reset noise (uniform, qpos + qvel)
     ctrl_cost_weight: float = 0.1           # v4 ctrl_cost_weight (on applied ctrl)
@@ -39,8 +40,12 @@ class HumanoidConfig:
     nconmax: int | None = 32
 
     @property
-    def xml_path(self) -> str:
-        return os.path.join(_ASSETS, self.xml)
+    def scene_xml_path(self) -> str:
+        return os.path.join(_ASSETS, self.scene_xml)
+
+    @property
+    def robot_xml_path(self) -> str:
+        return os.path.join(_ASSETS, self.robot_xml)
 
 
 def make_config(setup: str | None = None, **overrides) -> HumanoidConfig:

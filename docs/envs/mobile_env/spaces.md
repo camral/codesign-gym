@@ -1,6 +1,6 @@
 # Observations, actions and rewards
 
-Users move around the map with random waypoints at the preset's speed. All users are present for the whole episode. The policy is a central controller that manages every user's connections.
+Users move around each preset's road, walkway, or motorway network at the preset's speed (with `Network-Urban` also modelling NLOS building shadowing). All users are present for the whole episode. The policy is a central controller that manages every user's connections.
 
 Below, `U` is the number of users and `M` is `max_bs`:
 
@@ -17,7 +17,7 @@ A `Box(U · (2M + 1),)` float32 vector in `[-1, 1]`: one block of `2M + 1` value
 | Slice | Content |
 |---|---|
 | `[0:M]` | Connected to station `k` (1) or not (0) |
-| `[M:2M]` | SNR to station `k`, divided by the user's best SNR (so the best station reads 1) |
+| `[M:2M]` | SINR to station `k` (accounting for Okumura-Hata path loss, co-channel interference, and urban NLOS building shadowing), divided by the user's best SINR (so the best station reads 1) |
 | `[2M]` | The user's utility, from −1 to 1 (−1 when it has no connection) |
 
 Slots for stations beyond `num_bs` are always 0. The design itself is not in the observation.
@@ -29,10 +29,10 @@ A `MultiDiscrete([M + 1] * U)` vector with one entry per user:
 | Value | Effect |
 |---|---|
 | `0` | No-op: keep the user's connections |
-| `k` (1 ≤ `k` ≤ `num_bs`) | **Toggle** the connection to station `k − 1`: connect if not connected and the SNR is above the user's threshold, disconnect if already connected |
+| `k` (1 ≤ `k` ≤ `num_bs`) | **Toggle** the connection to station `k − 1`: connect if not connected and the SINR is above the user's threshold, disconnect if already connected |
 | `k > num_bs` | A padded station; treated as a no-op |
 
-The action is a toggle, not a choice of station. Sending the same station index every step connects on one step and disconnects on the next. A user can be connected to several stations at once, and its data rate is the sum over them.
+The action is a toggle, not a choice of station. Sending the same station index every step connects on one step and disconnects on the next. A user can be connected to several stations at once, and its data rate is the sum over them; newly established links incur a single-step handover throughput drop.
 Connections that fall out of range are dropped automatically before the action is applied.
 
 `info["action_mask"]` is a `(U, M + 1)` bool array that is True for the no-op and for built stations. It marks which values are meaningful, not which toggles will succeed.
@@ -60,3 +60,7 @@ A station splits its resources equally: with `n` users connected, each gets `1/n
 | `action_mask` | `(U, M + 1)` bool mask of meaningful actions (`(num_envs, U, M + 1)` with `make_vec`) |
 | `mean_utility` | Step only: same as the reward |
 | `embodiment_rejected` | Rejection flag |
+
+## Rendering
+
+With `render_mode="rgb_array"`, `render()` returns a tuple of `1280×800` RGB frames (one per copy), and `render(env_idx=i)` draws copy `i` alone. Each frame renders the preset map (roads, buildings/no-build zones, water) with SINR coverage contours and Voronoi cell boundaries, labelled radio-tower glyphs (`A, B, C, ...`), colour-coded users and active/shadowed links, plus a right-hand telemetry panel showing the station table, transmit-power budget bar, and live average utility and connected-user plots.
