@@ -37,7 +37,7 @@ from core.seeding import lane_seeds
 from . import config as C
 from . import embodiment as E
 from .contracts.batching import bounded_actions, render_lanes, split_embodiment, stack_info as _stack
-from .contracts.metrics import LEDGER_WORK_POSITIVE
+from .contracts.metrics import COUNT_BACKTRACKS, COUNT_LINEAR_SOLVES, COUNT_NEWTON_ITERATIONS, LEDGER_WORK_POSITIVE
 
 
 def default_device() -> str:
@@ -126,10 +126,26 @@ class _BatchedLane:
                 "displacement": self._travel,
                 "positive_work": self._last_work - self._work_origin,
             },
+            objectives=np.asarray([-self._travel / self.length_ref, (self._last_work - self._work_origin) / self.work_ref], self.dtype),
         )
 
     def close(self) -> None:
         self.closed = True
+
+
+def _batched_numerics(solver, driver: str) -> list[dict[str, Any]]:
+    """Per-lane solver diagnostics after a batched step, with the core keys of NativeEnv's ``info["numerics"]``."""
+    code, residual, max_linear, counts = (solver.code.numpy(), solver.residual_norm.numpy(), solver.max_linear.numpy(), solver.counts.numpy())
+    live = solver.st.live.numpy() if driver.startswith("mpm") else None
+    out = []
+    for b in range(len(code)):
+        report = dict(code=int(code[b]), residual=float(residual[b]), max_linear_residual=float(max_linear[b]),
+                      iterations=int(counts[b, COUNT_NEWTON_ITERATIONS]), linear_solves=int(counts[b, COUNT_LINEAR_SOLVES]),
+                      backtracks=int(counts[b, COUNT_BACKTRACKS]))
+        if live is not None:
+            report["live_nodes"] = int(live[b])
+        out.append(report)
+    return out
 
 
 class SoftWalkerVectorEnv(CoDesignVecEnv):
@@ -443,6 +459,7 @@ class SoftWalkerVectorEnv(CoDesignVecEnv):
             t0 = time.perf_counter()
             step_obs, statuses, travel_x, ledgers = solver.step(commands, active_mask)
             exec_s = time.perf_counter() - t0
+            numerics = _batched_numerics(solver, self.lanes[int(np.flatnonzero(active_mask)[0])].driver)
             n_active = int(active_mask.sum())
             for i in np.flatnonzero(active_mask):
                 lane = self.lanes[i]
@@ -467,6 +484,7 @@ class SoftWalkerVectorEnv(CoDesignVecEnv):
                 truncated[i] = trunc
                 infos[i] = {
                     **lane._info(),
+                    "numerics": numerics[i],
                     "valid": not failed,
                     "autoreset": False,
                     "out_of_domain": bool(term and self._off_grid(i)),

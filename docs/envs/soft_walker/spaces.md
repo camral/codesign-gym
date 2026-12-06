@@ -124,7 +124,7 @@ Keys after `reset`:
 |---|---|
 | `autoreset` | This call reset the copy instead of stepping it |
 | `out_of_domain` | MPM: the failed step had the body within one cell of the background grid's edge (walked off the grid rather than diverged) |
-| `numerics` | Solver diagnostics (residuals, iterations, ...) |
+| `numerics` | Solver diagnostics: `code`, `residual`, `max_linear_residual`, `iterations`, `linear_solves`, `backtracks` (MPM adds `live_nodes`); the per-lane path (CPU or `execution="serial"`) adds solver-specific fields |
 | `execution_seconds`, `batch_execution_seconds`, `batch_size`, `execution_mode` | Timing of the step |
 
 With `make_vec`, every key is stacked across copies, as in the other environments.
