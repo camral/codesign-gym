@@ -142,7 +142,7 @@ def battle_frame(env_id: str, kwargs: dict, design=None, seed: int = 0, max_step
             print(f"    battle: no end in {max_steps} steps, retrying", flush=True)
             continue
         shot = html_screenshot(html, wait_ms=15000)
-        if shot.std() > 8:                        # a blank page (the replay did not load in time) is near-uniform
+        if shot[40:360, 170:570].std() > 15:      # the battle field: flat grey when the replay did not load in time
             print(f"    battle: {step + 1} steps", flush=True)
             return shot
         print("    battle: blank screenshot, retrying", flush=True)
