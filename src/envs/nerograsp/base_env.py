@@ -96,6 +96,7 @@ class NeroBaseEnv(CoDesignVecEnv, MeshSwitchMujocoEnv):
 
     metadata = {
         "supports_transition_embodiment": False,
+        "supports_partial_reset": False,   # one shared episode clock: full resets only
         "autoreset_mode": AutoresetMode.DISABLED,
         "render_modes": ["human", "rgb_array"],
     }

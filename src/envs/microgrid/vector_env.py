@@ -71,7 +71,7 @@ class _EmbodimentListView(AbcSequence):
 class MicrogridVectorEnv(CoDesignVecEnv):
     """Batched NumPy microgrid sizing-and-dispatch co-design environment."""
 
-    metadata = {"autoreset_mode": gym.vector.AutoresetMode.NEXT_STEP, "render_modes": ["human", "rgb_array", "filament_3d"]}
+    metadata = {"autoreset_mode": gym.vector.AutoresetMode.NEXT_STEP, "supports_partial_reset": True, "render_modes": ["human", "rgb_array", "filament_3d"]}
 
     def __init__(
         self,

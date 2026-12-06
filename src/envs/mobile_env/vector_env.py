@@ -58,6 +58,7 @@ class MobileEnvVectorEnv(CoDesignVecEnv):
     metadata = {
         "autoreset_mode": gym.vector.AutoresetMode.NEXT_STEP,
         "supports_transition_embodiment": False,
+        "supports_partial_reset": True,
         "render_modes": ["human", "rgb_array", "filament_3d"],
     }
 

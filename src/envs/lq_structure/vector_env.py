@@ -35,6 +35,7 @@ class LQStructureVectorEnv(CoDesignVecEnv):
 
     metadata = {
         "autoreset_mode": gym.vector.AutoresetMode.NEXT_STEP,
+        "supports_partial_reset": True,
         "render_modes": ["human", "rgb_array", "filament_3d"],
         "render_fps": 20,
     }

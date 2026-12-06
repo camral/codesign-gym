@@ -28,8 +28,8 @@ VARIANTS = {
                "sample of the design space).",
     "shuffled": "The base layout and three layouts with the same number of shelves, shuffled to random cells.",
     "fingertips": "The base fingertips and fingertips stretched away from the mounting plane (index, thumb, both), with the mounting patch unchanged.",
-    "softwalker": "The base body (a solid block driven on one channel) and hand-made bodies: two legs (the middle of the bottom two rows "
-                  "removed), a lower body (the top rows removed), and actuation channels alternating by column.",
+    "softwalker": "The base body and hand-made bodies: two legs (the middle of the bottom two rows removed), a lower body (the top rows "
+                  "removed), and only two actuation channels, alternating by column. Cells are coloured by actuation channel.",
 }
 GYM_PAGES = {"HalfCheetah-v4": "half_cheetah", "Swimmer-v4": "swimmer", "Hopper-v4": "hopper", "Walker2d-v4": "walker2d", "Ant-v4": "ant",
              "Humanoid-v4": "humanoid", "HumanoidStandup-v4": "humanoid_standup"}
