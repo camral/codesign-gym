@@ -9,7 +9,7 @@ Registered with codesign_gym under Pokenv-Random, Pokenv-MaxPower, Pokenv-Heuris
 PokenvLeague generation/random variants; construct via ``codesign_gym.make`` /
 ``codesign_gym.make_vec``.
 
-Requires the optional ``showdown`` dependencies (``pip install codesign-gym[showdown]``) and a built
+Requires the optional ``showdown`` dependencies (``pip install codesign-gym[pokemon]``) and a built
 bundled Pokemon Showdown server; these submodules import ``pokemon_codesign_env`` at import time, so
 they load only when the env is actually requested through codesign_gym's lazy registry.
 """

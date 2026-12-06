@@ -142,7 +142,7 @@ The simulator is part of the codesign-gym base install (Python 3.11 or later).
 From the codesign-gym repository root:
 
 ```bash
-python -m pip install -e .          # add '.[dev]' for pytest
+python -m pip install -e '.[softwalker]'   # add dev for pytest: '.[softwalker,dev]'
 pytest tests/soft_walker            # this simulator's test suite
 python -m envs.soft_walker.diagnostics.run_warp_followup --help
 ```

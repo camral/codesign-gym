@@ -83,3 +83,12 @@ for _generation in range(1, 10):
 
 REGISTRY["Pokenv-LeagueRand"] = ("envs.pokenv.registration:build_vec", {"opponent": "league", "random_league": True, "difficulty": 0})
 REGISTRY["Pokenv-LeagueRandH"] = ("envs.pokenv.registration:build_vec", {"opponent": "league", "random_league": True, "difficulty": 1})
+
+# The pip extra that installs each environment package's dependencies (pyproject.toml [project.optional-dependencies]).
+EXTRAS = {
+    "envs.lq_structure": "lq", "envs.microgrid": "microgrid", "envs.mobile_env": "network", "envs.robot_warehouse": "warehouse",
+    "envs.f1tenth": "racing", "envs.nerograsp": "nerograsp", "envs.rotate_in_hand": "hand", "envs.hand_pick_up": "hand",
+    "envs.soft_walker": "softwalker", "envs.pokenv": "pokemon",
+    **{f"envs.{name}": "mujoco" for name in ("ball_catcher", "panel_cleaner", "truck_unload", "half_cheetah", "swimmer", "hopper", "walker2d",
+                                             "ant", "humanoid", "humanoid_standup")},
+}

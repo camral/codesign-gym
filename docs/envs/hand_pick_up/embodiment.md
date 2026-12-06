@@ -17,7 +17,7 @@ For the Cube, the table is placed for the hand with every pad fully raised; the 
 ## Build a design
 
 ```python
-# notest: needs the morphhand extra
+# notest: needs the hand extra
 import numpy as np
 from codesign_gym import make
 

@@ -15,7 +15,7 @@
 | Mid-episode design changes | No (a design passed to `step` is dropped with a warning) |
 | Autoreset | Next step, keeping each copy's design; partial reset supported |
 | Render modes | `rgb_array`, `human` |
-| Extra install | None |
+| Extra install | `mujoco` (`pip install -e '.[mujoco]'`) |
 | Device | CUDA if visible, otherwise CPU; `device="cpu"` forces CPU |
 | Source | [`src/envs/ball_catcher`](../../../src/envs/ball_catcher) |
 

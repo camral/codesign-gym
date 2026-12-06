@@ -16,7 +16,7 @@ npm on PATH; everything else it locates from the installed ``pokemon-codesign-en
 
     codesign-gym-install-showdown
 
-A ``pip install '.[showdown]'`` pulls ``pokemon-codesign-env`` from git, but pip does not recurse
+A ``pip install '.[pokemon]'`` pulls ``pokemon-codesign-env`` from git, but pip does not recurse
 git submodules -- so the bundled Showdown source never reaches site-packages and there is no
 ``.gitmodules`` there to initialize. In that case this command fetches the source automatically:
 it reads the git pin ``pokemon-codesign-env`` was installed from (its PEP 610 ``direct_url.json``),
@@ -76,7 +76,7 @@ def _resolve_showdown_path(explicit: Path | None) -> Path:
     except ImportError:
         sys.exit(
             "pokemon-codesign-env is not installed. Install the Pokemon extra first, e.g.\n"
-            "  pip install -e '.[showdown]'\n"
+            "  pip install -e '.[pokemon]'\n"
             "or clone camral/pokemon-codesign-env (with --recurse-submodules) and pip install it."
         )
     return default_showdown_path()

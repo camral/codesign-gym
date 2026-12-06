@@ -15,7 +15,7 @@
 | Mid-episode design changes | No (a design passed to `step` is ignored with a warning) |
 | Autoreset | Next step; partial reset supported |
 | Render modes | `rgb_array`, `human` |
-| Extra install | None |
+| Extra install | `warehouse` (`pip install -e '.[warehouse]'`) |
 | Source | [`src/envs/robot_warehouse`](../../../src/envs/robot_warehouse) |
 
 ```{toctree}

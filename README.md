@@ -4,7 +4,7 @@ Codesign Gym is a set of co-design benchmarks with a Gymnasium-like API.
 In co-design, you optimize two things together: the **design** of the agent (its body, layout or team) and its **control policy**.
 The API calls the design the *embodiment*.
 
-Contributors: see [CONTRIBUTORS.md](CONTRIBUTORS.md).
+Contributors: see [CONTRIBUTORS.md](CONTRIBUTORS.md). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md) (agents: [AGENTS.md](AGENTS.md)).
 
 ## Basic Install
 
@@ -25,12 +25,15 @@ source .venv/bin/activate
 git clone https://github.com/camral/codesign-gym
 # for SSH: git clone git@github.com:camral/codesign-gym.git
 cd codesign-gym
-uv pip install -e .
+uv pip install --no-sources -e '.[all]'   # every environment (--no-sources: see the hand note below)
+# or only the families you need, e.g.: uv pip install -e '.[lq,racing]'
 ```
+
+`pip install codesign-gym` alone installs only the core API. Each environment family is an extra; see [Additional Install Steps](#additional-install-steps).
 
 The base install uses MuJoCo 4.0.1 and a pinned Newton development revision.
 
-⚠️🚫🐍 **Instructions may not work with Conda, so do not use it.**
+⚠️ **We recommend `uv`.** Conda works for the base install with `pip` inside the Conda environment (see [CONTRIBUTING.md](CONTRIBUTING.md)), but some optional installs may not.
 
 See [additional-install-steps](https://github.com/camral/codesign-gym/blob/main/README.md#additional-install-steps) below for per-environment installation information.
 
@@ -38,9 +41,13 @@ See [additional-install-steps](https://github.com/camral/codesign-gym/blob/main/
 
 You can find an end-to-end notebook at [`notebooks/rl-setup.ipynb`](notebooks/rl-setup.ipynb), a notebook covering setting up codesign-baselines and the MorphHands at [`notebooks/morphhand_tutorial.ipynb`](notebooks/morphhand_tutorial.ipynb), and a notebook on co-designed fingertips for tool use (NeroGrasp-Tools) at [`notebooks/nerotools_tutorial.ipynb`](notebooks/nerotools_tutorial.ipynb).
 
+## Baselines
+
+The co-design baselines from the paper, with launchers for every environment, are in [camral/codesign-baselines](https://github.com/camral/codesign-baselines).
+
 ## Documentation
 
-The full documentation is in [`docs/`](docs/index.md):
+The full documentation is in [`docs/`](docs/index.md), and online at [codesign-gym.readthedocs.io](https://codesign-gym.readthedocs.io):
 
 - [Getting started](docs/getting-started.md): install and first steps.
 - [Environments](docs/envs/index.md): every environment family, with its design space (layout, bounds, validity rules and how to build a design), observations, actions, rewards, episode rules and runnable examples.
@@ -135,23 +142,33 @@ Options for `make` and `make_vec`:
 
 ## Additional Install Steps
 
-Most environments run on the base install. A few need an extra step:
+Pick the extras for the environments you need, e.g. `pip install -e './codesign-gym[lq,racing]'`. `make()` names the extra when one is missing.
 
-| Environments | Extra step |
+| Extra | Environments |
 |---|---|
-| Shape-shifting Hand (`RotateInHand-*`, `HandPickUp-*`) | Install the MuJoCo Warp 4.0.1 collision fixes with `pip install -e './codesign-gym[morphhand]'`. |
-| JAX on an NVIDIA GPU (Racing, Warehouse) | `codesign-gym-install-jax-gpu` |
-| Pokémon (`Pokenv-*`) | Install Node.js 22 or later, then do the steps in [Pokémon](#pokémon). |
-| Tests | `pip install -e './codesign-gym[dev]'`, then `pytest` |
-| RL tutorial (`notebooks/`) | `pip install -e './codesign-gym[tutorial]'` |
+| `lq` | LQ Structure (`LQStructure-*`) |
+| `microgrid` | Microgrid (`Microgrid-*`) |
+| `network` | Wireless Network (`Network-*`) |
+| `warehouse` | Warehouse (`Warehouse-*`) |
+| `racing` | Racing (`Racing-*`) |
+| `mujoco` | Ball Catcher, Solar Panel Cleaner, Truck Unloading Line and the seven Gym MuJoCo ports (`*-v4`) |
+| `nerograsp` | NeroGrasp (`NeroGrasp-*`) |
+| `hand` | Shape-shifting Hand (`RotateInHand-*`, `HandPickUp-*`) |
+| `softwalker` | Soft Walker (`SoftWalker-*`) |
+| `pokemon` | Pokémon (`Pokenv-*`); also needs Node.js 22 or later and `codesign-gym-install-showdown` |
+| `render3d` | `render_mode="filament_3d"` (LQ Structure, Microgrid, Wireless Network, Warehouse, Racing) |
+| `dev` | Tests: then run `pytest` |
+| `tutorial` | The notebooks in `notebooks/` |
+| `all` | All of the above |
 
-The `morphhand` extra installs a [pinned MuJoCo Warp 4.0.1 fork](https://github.com/y-tsvetkov/mujoco_warp/commit/3831db998ac7df24f01ce6312862c28d027ad901) with the small-heightfield contact and GJK witness fixes. It applies to every MuJoCo environment in that Python environment and is also included in the `all` extra.
-`codesign-gym-install-jax-gpu` picks the CUDA version for your GPU and driver (`--dry-run` shows the command first).
+The `hand` extra installs a [pinned MuJoCo Warp 4.0.1 fork](https://github.com/y-tsvetkov/mujoco_warp/commit/3831db998ac7df24f01ce6312862c28d027ad901) with the small-heightfield contact and GJK witness fixes. It replaces MuJoCo Warp for every MuJoCo environment in that Python environment.
+With uv, add `--no-sources` whenever `hand` (or `all`) is in the extras: the fork's own `pyproject.toml` points uv at a MuJoCo development index that has no `mujoco-core` 4.0.1, and pip ignores that setting.
+For JAX on an NVIDIA GPU (Racing, Warehouse), run `codesign-gym-install-jax-gpu` after installing; it picks the CUDA version for your GPU and driver (`--dry-run` shows the command first).
 
 #### Custom Installation (e.g. for Pokémon)
 
 ```bash
-pip install -e './codesign-gym[showdown]'
+pip install -e './codesign-gym[pokemon]'
 codesign-gym-install-showdown
 ```
 

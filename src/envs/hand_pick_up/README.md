@@ -1,6 +1,6 @@
 # Shape-shifting Hand: Pick Up
 
-Ids: `HandPickUp-Cube`, `HandPickUp-Hammer`, `HandPickUp-SmallHammer`. Engine: MuJoCo Warp; the `morphhand` extra (`pip install -e '.[morphhand]'`) installs a fork with the heightfield collision fixes these envs need.
+Ids: `HandPickUp-Cube`, `HandPickUp-Hammer`, `HandPickUp-SmallHammer`. Engine: MuJoCo Warp; the `hand` extra (`pip install -e '.[hand]'`) installs a fork with the heightfield collision fixes these envs need.
 
 The hand from [Rotate](../rotate_in_hand/README.md), hung palm-down over a table. The object starts on the table, and the hand has to lift it before turning it is rewarded.
 
@@ -16,4 +16,4 @@ The hand from [Rotate](../rotate_in_hand/README.md), hung palm-down over a table
 | `HandPickUp-SmallHammer` | The same with a slimmer hammer. | +10 |
 
 Returns can be negative: losing ground on the goal or the object costs reward.
-Without the `morphhand` extra the envs run on upstream mujoco-warp, whose heightfield collision drops pad contacts and reports bogus deep ones for box objects.
+Without the `hand` extra the envs run on upstream mujoco-warp, whose heightfield collision drops pad contacts and reports bogus deep ones for box objects.

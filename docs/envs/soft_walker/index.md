@@ -15,7 +15,7 @@
 | Mid-episode design changes | No (the body is rebuilt at reset) |
 | Autoreset | Next step, with the last accepted design; partial reset supported |
 | Render modes | `rgb_array`, `human` |
-| Extra install | None (EGL for headless 3D frames) |
+| Extra install | `softwalker` (`pip install -e '.[softwalker]'`; EGL for headless 3D frames) |
 | Device / dtype | CUDA when Warp finds a GPU, else CPU; float64 by default (`device=`, `dtype=`) |
 | Integrator | Backward Euler |
 | Source | [`src/envs/soft_walker`](../../../src/envs/soft_walker) |

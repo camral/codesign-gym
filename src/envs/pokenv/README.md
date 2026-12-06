@@ -15,7 +15,7 @@ You design a Pokémon team and train a policy to battle with it.
 You need Node.js 22 or later, with `npm`.
 
 ```bash
-pip install -e '.[showdown]'
+pip install -e '.[pokemon]'
 codesign-gym-install-showdown
 ```
 

@@ -1,6 +1,6 @@
 """Unit tests for the Showdown setup helper (``codesign_gym.install_showdown``).
 
-These cover the auto-fetch fallback used when ``pip install '.[showdown]'`` leaves no Showdown
+These cover the auto-fetch fallback used when ``pip install '.[pokemon]'`` leaves no Showdown
 checkout and no submodule to initialize (pip does not recurse git submodules). They stub out git
 and the package metadata, so they need neither network, Node, nor pokemon-codesign-env installed.
 """

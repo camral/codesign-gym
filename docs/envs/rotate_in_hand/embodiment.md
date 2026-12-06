@@ -39,7 +39,7 @@ The `_x` pads face the palm side of each link (`*_tip_x` and `thumb_x` cover the
 The base design is all zeros: every pad flat and every link as built.
 
 ```python
-# notest: needs the morphhand extra
+# notest: needs the hand extra
 from codesign_gym import make
 
 env, base = make("RotateInHand-Cube")
@@ -52,7 +52,7 @@ print(base.min(), base.max())                      # 0.0 0.0
 Start from the base design and set the entries you want:
 
 ```python
-# notest: needs the morphhand extra
+# notest: needs the hand extra
 import numpy as np
 
 PAD = {"palm": (0, 10, 8), "ff_tip_x": (203, 3, 3)}  # first entry, rows, columns, from the table above

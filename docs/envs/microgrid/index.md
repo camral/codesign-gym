@@ -15,7 +15,7 @@
 | Mid-episode design changes | Yes (training only) |
 | Autoreset | Next step; partial reset supported |
 | Render modes | `rgb_array`, `human`, `filament_3d` |
-| Extra install | None |
+| Extra install | `microgrid` (`pip install -e '.[microgrid]'`) |
 | Source | [`src/envs/microgrid`](../../../src/envs/microgrid) |
 
 ```{toctree}

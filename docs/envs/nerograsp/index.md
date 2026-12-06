@@ -15,7 +15,7 @@
 | Mid-episode design changes | No (`step` ignores a design with a warning) |
 | Autoreset | None: all copies share one clock and end together; no partial reset |
 | Render modes | `rgb_array`, `human` |
-| Extra install | None (VHACD is in the base install; VisACD is optional) |
+| Extra install | `nerograsp` (`pip install -e '.[nerograsp]'`, which includes VHACD; VisACD is optional) |
 | Device | CUDA when available; `use_cpu=True` or `device="cpu"` runs on the CPU |
 | Source | [`src/envs/nerograsp`](../../../src/envs/nerograsp) |
 

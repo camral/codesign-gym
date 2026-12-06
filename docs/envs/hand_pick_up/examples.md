@@ -1,13 +1,13 @@
 # Examples
 
-These examples need the `morphhand` extra and are not run when the docs are built.
+These examples need the `hand` extra and are not run when the docs are built.
 
 ## Grow the pads after the grasp
 
 A design can follow the task's phases. Here each copy keeps flat pads until it first holds the object clear of the table, then raises its fingertip pads for the turning. A copy that ends keeps the raised pads when it respawns:
 
 ```python
-# notest: needs the morphhand extra
+# notest: needs the hand extra
 import numpy as np
 import torch
 from codesign_gym import make_vec
@@ -34,7 +34,7 @@ envs.close()
 Different designs can run side by side, one per copy:
 
 ```python
-# notest: needs the morphhand extra
+# notest: needs the hand extra
 import numpy as np
 import torch
 from codesign_gym import make_vec

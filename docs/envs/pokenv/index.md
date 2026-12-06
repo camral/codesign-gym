@@ -15,7 +15,7 @@
 | Mid-episode design changes | No (a design passed to `step` is ignored with a warning) |
 | Autoreset | Same step; no partial reset |
 | Render modes | `html` (battle replay) |
-| Extra install | `pip install -e '.[showdown]'`, then `codesign-gym-install-showdown` (Node.js 22+) |
+| Extra install | `pokemon` (`pip install -e '.[pokemon]'`), then `codesign-gym-install-showdown` (Node.js 22+) |
 | Source | [`src/envs/pokenv`](../../../src/envs/pokenv) |
 
 ```{toctree}

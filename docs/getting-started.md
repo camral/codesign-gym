@@ -8,20 +8,31 @@ You need Python 3.11 or later.
 
 ```bash
 git clone https://github.com/camral/codesign-gym
-pip install -e ./codesign-gym
+pip install -e './codesign-gym[all]'
 ```
 
-Most environments run on this base install. A few need an extra step:
+`pip install -e ./codesign-gym` alone installs only the core API. Each environment family is an extra; install only the ones you need, e.g. `pip install -e './codesign-gym[lq,racing]'`. `make()` names the extra when one is missing.
 
-| Environments | Extra step |
+| Extra | Environments |
 |---|---|
-| Pokémon (`Pokenv-*`) | Node.js 22 or later, then `pip install -e './codesign-gym[showdown]'` and `codesign-gym-install-showdown`. See [Pokémon](envs/pokenv/index.md). |
-| Shape-shifting Hand (`RotateInHand-*`, `HandPickUp-*`) | Install the MuJoCo Warp 4.0.1 collision fixes with `pip install -e './codesign-gym[morphhand]'`. |
-| JAX on an NVIDIA GPU (Racing, Warehouse) | `codesign-gym-install-jax-gpu` |
-| Tests | `pip install -e './codesign-gym[dev]'`, then `pytest` |
-| RL tutorial (`notebooks/`) | `pip install -e './codesign-gym[tutorial]'` |
+| `lq` | LQ Structure (`LQStructure-*`) |
+| `microgrid` | Microgrid (`Microgrid-*`) |
+| `network` | Wireless Network (`Network-*`) |
+| `warehouse` | Warehouse (`Warehouse-*`) |
+| `racing` | Racing (`Racing-*`) |
+| `mujoco` | Ball Catcher, Solar Panel Cleaner, Truck Unloading Line and the seven Gym MuJoCo ports (`*-v4`) |
+| `nerograsp` | NeroGrasp (`NeroGrasp-*`) |
+| `hand` | Shape-shifting Hand (`RotateInHand-*`, `HandPickUp-*`) |
+| `softwalker` | Soft Walker (`SoftWalker-*`) |
+| `pokemon` | Pokémon (`Pokenv-*`); also needs Node.js 22 or later and `codesign-gym-install-showdown` |
+| `render3d` | `render_mode="filament_3d"` (LQ Structure, Microgrid, Wireless Network, Warehouse, Racing) |
+| `dev` | Tests: then run `pytest` |
+| `tutorial` | The notebooks in `notebooks/` |
+| `all` | All of the above |
 
-The `morphhand` extra installs a [pinned MuJoCo Warp 4.0.1 fork](https://github.com/y-tsvetkov/mujoco_warp/commit/3831db998ac7df24f01ce6312862c28d027ad901) with the small-heightfield contact and GJK witness fixes. It applies to every MuJoCo environment in that Python environment and is also included in the `all` extra.
+The `hand` extra installs a [pinned MuJoCo Warp 4.0.1 fork](https://github.com/y-tsvetkov/mujoco_warp/commit/3831db998ac7df24f01ce6312862c28d027ad901) with the small-heightfield contact and GJK witness fixes. It replaces MuJoCo Warp for every MuJoCo environment in that Python environment.
+With uv, add `--no-sources` whenever `hand` (or `all`) is in the extras: the fork's own `pyproject.toml` points uv at a MuJoCo development index that has no `mujoco-core` 4.0.1, and pip ignores that setting.
+For JAX on an NVIDIA GPU (Racing, Warehouse), run `codesign-gym-install-jax-gpu`. For Pokémon, see [Pokémon](envs/pokenv/index.md).
 
 Check the install:
 

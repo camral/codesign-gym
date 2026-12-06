@@ -17,18 +17,22 @@ import warnings
 from dataclasses import dataclass, field
 from typing import Any
 
-import mujoco
 import numpy as np
 
-from . import _showcase as SC
+try:                                   # MuJoCo comes with the `render3d` extra; without it filament_available() is False
+    import mujoco
+    from . import _showcase as SC
+except ImportError:
+    mujoco = SC = None
 
-GT = mujoco.mjtGeom
-TYPES = {"box": GT.mjGEOM_BOX, "cyl": GT.mjGEOM_CYLINDER, "cap": GT.mjGEOM_CAPSULE, "sph": GT.mjGEOM_SPHERE, "ell": GT.mjGEOM_ELLIPSOID}
+GT = mujoco.mjtGeom if mujoco is not None else None
+TYPES = {k: getattr(GT, f"mjGEOM_{v}") for k, v in (("box", "BOX"), ("cyl", "CYLINDER"), ("cap", "CAPSULE"), ("sph", "SPHERE"), ("ell", "ELLIPSOID"))} if GT else {}
 FAR = np.array([0.0, 0.0, -50.0])
 FINISHES = {"paint": (0.0, 0.40, 0.0), "matte": (0.0, 0.62, 0.0), "metal": (0.75, 0.32, 0.0), "steel": (1.0, 0.22, 0.0), "rubber": (0.12, 0.55, 0.0),
             "glass": (0.35, 0.08, 0.4), "glow": (0.0, 0.25, 0.0), "satin": (0.0, 0.30, 0.1)}   # (metallic, roughness, reflectance); colour from rgba
 FALLBACK_HINT = ("filament_3d needs MuJoCo's Filament renderer (mujoco.mjrf, in mujoco-core) and an offscreen Vulkan or OpenGL context "
                  "(e.g. the Vulkan loader + GPU driver on a headless Linux box)")
+MISSING_HINT = "filament_3d needs MuJoCo 4.0.1: pip install 'codesign-gym[render3d]'"
 
 
 @dataclass
@@ -84,6 +88,8 @@ def _context():
     global _CTX, _CTX_TRIED
     if not _CTX_TRIED:
         _CTX_TRIED = True
+        if SC is None:
+            return None
         try:
             _CTX = SC.create_context()
         except Exception:  # noqa: BLE001 - no usable backend
@@ -97,7 +103,7 @@ def filament_available() -> bool:
 
 
 def warn_fallback(env_name: str) -> None:
-    warnings.warn(f"{env_name}: render_mode='filament_3d' is unavailable here ({FALLBACK_HINT}); falling back to the 2D rgb_array view.",
+    warnings.warn(f"{env_name}: render_mode='filament_3d' is unavailable here ({FALLBACK_HINT if SC is not None else MISSING_HINT}); falling back to the 2D rgb_array view.",
                   RuntimeWarning, stacklevel=3)
 
 

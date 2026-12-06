@@ -1,6 +1,6 @@
 # Examples
 
-These examples need the `morphhand` extra and are not run when the docs are built.
+These examples need the `hand` extra and are not run when the docs are built.
 
 ## Reshape the hand during an episode
 
@@ -8,7 +8,7 @@ These examples need the `morphhand` extra and are not run when the docs are buil
 Here every copy starts flat and raises its fingertip pads a little more every 25 steps:
 
 ```python
-# notest: needs the morphhand extra
+# notest: needs the hand extra
 import numpy as np
 import torch
 from codesign_gym import make_vec
@@ -37,7 +37,7 @@ A per-copy list sets the copies that have a design and leaves `None` copies as t
 A partial reset restarts chosen copies, with their own designs:
 
 ```python
-# notest: needs the morphhand extra
+# notest: needs the hand extra
 import numpy as np
 import torch
 from codesign_gym import make_vec
@@ -64,7 +64,7 @@ At reset, a `None` entry means the base design; at step, it means "keep the curr
 An evaluation env ignores designs passed to `step`, so a fixed design cannot change mid-episode:
 
 ```python
-# notest: needs the morphhand extra
+# notest: needs the hand extra
 import warnings
 import torch
 from codesign_gym import make_vec

@@ -1,6 +1,6 @@
 # Shape-shifting Hand: Rotate
 
-Id: `RotateInHand-Cube`. Engine: MuJoCo Warp; the `morphhand` extra (`pip install -e '.[morphhand]'`) installs a fork with the heightfield collision fixes this env needs.
+Id: `RotateInHand-Cube`. Engine: MuJoCo Warp; the `hand` extra (`pip install -e '.[hand]'`) installs a fork with the heightfield collision fixes this env needs.
 
 A humanoid hand turns an object through a series of goal orientations. Its palm and fingers carry 16 heightfield pads.
 
@@ -13,4 +13,4 @@ A humanoid hand turns an object through a series of goal orientations. Its palm 
 |---|---|---|
 | `RotateInHand-Cube` | Turn a box through goals 1 rad apart, each starting where the last was met. 7.5 s per goal, 15 s per episode. | +10 (negative if the cube ends further from the goal than it started) |
 
-Without the `morphhand` extra the env runs on upstream mujoco-warp, whose heightfield collision drops pad contacts and reports bogus deep ones for the box.
+Without the `hand` extra the env runs on upstream mujoco-warp, whose heightfield collision drops pad contacts and reports bogus deep ones for the box.

@@ -15,7 +15,7 @@
 | Mid-episode design changes | Yes |
 | Autoreset | Next step; partial reset supported |
 | Render modes | `rgb_array`, `human`, `web`, `filament_3d` |
-| Extra install | None (`f1tenth_gym_jax` and `jax_pf` are vendored) |
+| Extra install | `racing` (`pip install -e '.[racing]'`; `f1tenth_gym_jax` and `jax_pf` are vendored) |
 | Source | [`src/envs/f1tenth`](../../../src/envs/f1tenth) |
 
 ```{toctree}

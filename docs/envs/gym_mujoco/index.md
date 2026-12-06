@@ -6,7 +6,7 @@ longer, shorter or pointed in a new direction. Mass and inertia follow from the 
 
 The physics runs on [MuJoCo Warp](https://github.com/google-deepmind/mujoco_warp), batched over all copies on one
 device. The v4 observation, reward and termination code is reimplemented in batched PyTorch, so observations and
-rewards come back as `torch.Tensor`s on that device.
+rewards come back as `torch.Tensor`s on that device. Install with the `mujoco` extra: `pip install -e '.[mujoco]'`.
 
 ## At a glance
 

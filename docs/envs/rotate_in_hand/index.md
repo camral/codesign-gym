@@ -15,7 +15,7 @@
 | Mid-episode design changes | Yes, through `step(action, embodiment)` |
 | Autoreset | Next step, keeping each copy's latest design; partial reset supported |
 | Render modes | `rgb_array`, `human` |
-| Extra install | **Recommended:** `pip install -e '.[morphhand]'` (a MuJoCo Warp fork with the heightfield collision fixes). Without it the env runs on upstream mujoco-warp, whose heightfield contacts are unreliable. |
+| Extra install | `hand` (`pip install -e '.[hand]'`: MuJoCo plus a MuJoCo Warp fork with the heightfield collision fixes). With only `mujoco` the env runs on upstream mujoco-warp, whose heightfield contacts are unreliable. |
 | Device | CUDA when available, else CPU; `device=` to choose |
 | Source | [`src/envs/rotate_in_hand`](../../../src/envs/rotate_in_hand) |
 

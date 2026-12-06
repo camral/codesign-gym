@@ -15,7 +15,7 @@
 | Mid-episode design changes | No (ignored with a warning) |
 | Autoreset | Next step; partial reset supported |
 | Render modes | `rgb_array`, `human` |
-| Extra install | None |
+| Extra install | `network` (`pip install -e '.[network]'`) |
 | Device | CPU by default; `device="cuda"` or `"mps"` runs the batched engine there |
 | Source | [`src/envs/mobile_env`](../../../src/envs/mobile_env) |
 

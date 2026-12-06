@@ -20,66 +20,51 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = [
+    # The core API (make / make_vec / list_envs) only. Each environment family is an extra: pip install 'codesign-gym[lq,racing]'.
     "gymnasium>=1.2.3",
     "numpy>=2.0",
-    "scipy>=1.10",
-    "control>=0.10",
-    "cvxpy>=1.4",
-    "matplotlib>=3.6",
-    # Scenario previews use ImageFont.load_default(size=...), added in Pillow 10.1.
-    "pillow>=10.1",
-    "python-microgrid>=1.4",
-    "pandas>=1.5",
-    "mink>=1.3",
-    # Match the pinned Newton revision's simulator dependencies.
-    "mujoco~=4.0.1",
-    "mujoco-warp~=4.0.1",
-    "warp-lang>=1.19.0",
-    "torch>=2.12",
-    "pymeshlab>=2025.7",
-    "trimesh>=4",
-    "vhacdx>=0.0.10",
-    "rtree>=1.4",
-    "embreex>=2.17",
-    "qpsolvers[quadprog]>=4.12",
-    "mobile-env>=2.0",
-    "jumanji>=1.0",
-    # Jumanji imports tree directly; recent Chex releases no longer provide it transitively.
-    "dm-tree>=0.1.9",
-    "jax>=0.10.0",
-    # Racing runs on vendored f1tenth_gym_jax + jax_pf (src/envs/f1tenth/_vendor); these are their runtime imports.
-    "flax>=0.10.6",
-    "chex>=0.1.89",
-    "pyyaml>=6",
-    "requests>=2.32",
-    # SoftWalker's default 3D frames (envs/soft_walker/render3d.py over viewer/view_newton.py). Headless Linux needs
-    # EGL (see src/envs/soft_walker/README.md); without an OpenGL context render() falls back to the 2D Pillow view.
-    # Pin the Newton development revision that supports MuJoCo 4.0.1.
-    "newton @ git+https://github.com/newton-physics/newton.git@b3528c6cc5d8fc261f59963890084abebce86cfc",
-    "pyglet>=2.1.6,<3",
-    "imgui-bundle>=1.92.0",
 ]
 
 [project.optional-dependencies]
-# The Pokemon Showdown env wraps the pokemon-codesign-env package (which bundles Pokemon Showdown +
-# poke-env and its server-owning, process-sharded vectorization). It is not on a public index, so
-# it is pulled straight from git; pip fetches the package and its Showdown submodule source. The
-# Node server still has to be built afterwards with `codesign-gym-install-showdown` (npm + Node >=22
-# cannot come through pip). For local development, an editable checkout overrides this pin:
-# `pip install -e ../pokemon-codesign-env`.
-# Pinned to a commit on gym-integration (team size and episode-statistics fixes); move to a tag or main once merged.
-showdown = [
-    "poke-env>=0.8",
-    "pokemon-codesign-env @ git+https://github.com/camral/pokemon-codesign-env.git@a4a17e0",
-]
-# Shape-shifting Hand needs four contacts per small heightfield pad and corrected
-# GJK witness points. This MuJoCo Warp 4.0.1 port carries the original MorphHand fixes.
-morphhand = ["mujoco-warp @ git+https://github.com/y-tsvetkov/mujoco_warp.git@3831db998ac7df24f01ce6312862c28d027ad901"]
+# One extra per environment family; `all` installs every family. make() names the missing extra if one is not installed.
+lq = ["scipy>=1.10", "control>=0.10", "cvxpy>=1.4", "matplotlib>=3.6", "pillow>=10.1", "torch>=2.12", "pygame>=2.1"]
+microgrid = ["python-microgrid>=1.4", "pandas>=1.5", "matplotlib>=3.6"]
+# Scenario previews use ImageFont.load_default(size=...), added in Pillow 10.1.
+network = ["mobile-env>=2.0", "torch>=2.12", "matplotlib>=3.6", "pillow>=10.1", "pygame>=2.1"]
+# Jumanji imports tree directly; recent Chex releases no longer provide it transitively.
+warehouse = ["jumanji>=1.0", "dm-tree>=0.1.9", "jax>=0.10.0", "matplotlib>=3.6", "pillow>=10.1"]
+# Racing runs on vendored f1tenth_gym_jax + jax_pf (src/envs/f1tenth/_vendor); flax/chex/pyyaml/requests are their runtime imports.
+racing = ["jax>=0.10.0", "flax>=0.10.6", "chex>=0.1.89", "pyyaml>=6", "requests>=2.32", "scipy>=1.10", "matplotlib>=3.6", "pillow>=10.1"]
+# BallCatcher, SolarCleaner, TruckUnload and the seven Gym MuJoCo ports. Versions match the pinned Newton revision's simulator.
+mujoco = ["mujoco~=4.0.1", "mujoco-warp~=4.0.1", "warp-lang>=1.19.0", "torch>=2.12"]
+nerograsp = ["codesign-gym[mujoco]", "mink>=1.3", "qpsolvers[quadprog]>=4.12", "scipy>=1.10", "trimesh>=4", "vhacdx>=0.0.10", "rtree>=1.4",
+             "embreex>=2.17", "pymeshlab>=2025.7"]
+# Shape-shifting Hand needs four contacts per small heightfield pad and corrected GJK witness points: this MuJoCo Warp 4.0.1 fork
+# carries the MorphHand fixes. Installing it replaces mujoco-warp for every MuJoCo env in that Python environment.
+hand = ["codesign-gym[mujoco]", "scipy>=1.10",
+        "mujoco-warp @ git+https://github.com/y-tsvetkov/mujoco_warp.git@3831db998ac7df24f01ce6312862c28d027ad901"]
+# SoftWalker's default 3D frames (envs/soft_walker/render3d.py over viewer/view_newton.py). Headless Linux needs EGL (see
+# src/envs/soft_walker/README.md); without an OpenGL context render() falls back to the 2D Pillow view. Newton is pinned to the
+# development revision that supports MuJoCo 4.0.1.
+softwalker = ["warp-lang>=1.19.0", "newton @ git+https://github.com/newton-physics/newton.git@b3528c6cc5d8fc261f59963890084abebce86cfc",
+              "pyglet>=2.1.6,<3", "imgui-bundle>=1.92.0", "scipy>=1.10", "pillow>=10.1"]
+# The Pokemon Showdown env wraps the pokemon-codesign-env package (which bundles Pokemon Showdown + poke-env and its
+# server-owning, process-sharded vectorization). It is not on a public index, so it is pulled straight from git; pip fetches the
+# package and its Showdown submodule source. The Node server still has to be built afterwards with `codesign-gym-install-showdown`
+# (npm + Node >=22 cannot come through pip). For local development, an editable checkout overrides this pin:
+# `pip install -e ../pokemon-codesign-env`. Pinned to a commit on gym-integration; move to a tag or main once merged.
+pokemon = ["poke-env>=0.8", "pokemon-codesign-env @ git+https://github.com/camral/pokemon-codesign-env.git@a4a17e0"]
+# render_mode='filament_3d' (LQ, Microgrid, Network, Warehouse, Racing) renders with MuJoCo's Filament (mujoco.mjrf); without this
+# extra it warns once and returns the 2D frames.
+render3d = ["mujoco~=4.0.1"]
+# Earlier names, kept so existing install commands keep working.
+showdown = ["codesign-gym[pokemon]"]
+morphhand = ["codesign-gym[hand]"]
 # ruff and mypy check the soft_walker package only (see [tool.ruff] and mypy-soft.ini).
 dev = ["pytest>=7", "pytest-cov", "ruff==0.17.0", "mypy==2.4.0", "gymnasium[mujoco]>=1.2.3"]
 # notebooks/: PPO logs to TensorBoard; the notebook needs a Jupyter kernel.
 tutorial = ["tensorboard>=2.14", "ipykernel>=6"]
-all = ["codesign-gym[showdown,morphhand,dev,tutorial]"]
+all = ["codesign-gym[lq,microgrid,network,warehouse,racing,mujoco,nerograsp,hand,softwalker,pokemon,render3d,dev,tutorial]"]
 
 [project.scripts]
 # Builds the bundled Pokemon Showdown Node server (submodule + npm ci + node build + League

@@ -45,14 +45,16 @@ CURRENT_GUIDES = (
 
 
 def test_preview_pillow_minimum_supports_sized_default_fonts() -> None:
-    """The declared render dependency must cover load_default(size=...), added in 10.1."""
+    """Every declared Pillow requirement must cover load_default(size=...), added in 10.1."""
     metadata = tomllib.loads((REPOSITORY / "pyproject.toml").read_text(encoding="utf-8"))
-    dependencies = [Requirement(value) for value in metadata["project"]["dependencies"]]
-    pillow = next(
-        requirement for requirement in dependencies if requirement.name.lower() == "pillow"
-    )
-    assert "10.0.1" not in pillow.specifier
-    assert "10.1.0" in pillow.specifier
+    values = list(metadata["project"]["dependencies"])
+    for extra in metadata["project"]["optional-dependencies"].values():
+        values.extend(extra)
+    pillows = [Requirement(value) for value in values if Requirement(value).name.lower() == "pillow"]
+    assert pillows, "no Pillow requirement declared"
+    for pillow in pillows:
+        assert "10.0.1" not in pillow.specifier
+        assert "10.1.0" in pillow.specifier
 
 
 @pytest.mark.parametrize("guide", CURRENT_GUIDES, ids=lambda path: path.name)

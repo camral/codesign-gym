@@ -16,7 +16,7 @@ import importlib
 from contextlib import contextmanager
 from typing import Any
 
-from .registry import REGISTRY
+from .registry import EXTRAS, REGISTRY
 from .single_env import SingleEnv
 
 __version__ = "1.0.0"
@@ -76,8 +76,16 @@ def _build_vec(env_id: str, num_envs: int, *, is_eval_env: bool = False, **cfg: 
     if env_id not in REGISTRY:
         raise KeyError(f"unknown env_id {env_id!r}; choose from {list_envs()}")
     path, defaults = REGISTRY[env_id]
-    build = _lazy_import(path)
-    env = build(num_envs=num_envs, is_eval_env=is_eval_env, **{**defaults, **cfg})
+    try:
+        build = _lazy_import(path)
+        env = build(num_envs=num_envs, is_eval_env=is_eval_env, **{**defaults, **cfg})
+    except ModuleNotFoundError as error:
+        package = ".".join(path.split(":")[0].split(".")[:2])
+        missing = (error.name or "").split(".")[0]
+        if package in EXTRAS and missing and missing not in ("envs", "core", "codesign_gym"):
+            raise ModuleNotFoundError(f"{env_id} needs the '{EXTRAS[package]}' extra (missing module {missing!r}): "
+                                      f"pip install 'codesign-gym[{EXTRAS[package]}]'", name=error.name) from error
+        raise
     return env, env.base_embodiment
 
 
