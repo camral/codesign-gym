@@ -74,6 +74,7 @@ codesign-gym-install-jax-gpu = "codesign_gym.install_jax_gpu:main"
 [project.urls]
 Homepage = "https://github.com/camral/codesign-gym"
 Repository = "https://github.com/camral/codesign-gym"
+Documentation = "https://codesign-gym.readthedocs.io"
 
 [tool.setuptools]
 # Wheels carry only the package-data patterns below; MANIFEST.in adds the tests to the sdist.

@@ -28,9 +28,13 @@ VARIANTS = {
                "sample of the design space).",
     "shuffled": "The base layout and three layouts with the same number of shelves, shuffled to random cells.",
     "fingertips": "The base fingertips and fingertips stretched away from the mounting plane (index, thumb, both), with the mounting patch unchanged.",
+    "teams": "Battle replays with the base team and three sampled teams, with the six species designed (a `TeamSearchConfig` with "
+             "`species=OPTIMIZED`; by default nothing is designed and every battle draws a random team).",
     "softwalker": "The base body and hand-made bodies: two legs (the middle of the bottom two rows removed), a lower body (the top rows "
-                  "removed), and only two actuation channels, alternating by column. Cells are coloured by actuation channel.",
+                  "removed) and a shorter body (the back half removed).",
 }
+PRESET_CAPTIONS = {"pokenv": "Battle replays against the three built-in opponents (`Random`, `MaxPower`, `Heuristic`), with the default random "
+                             "team, played with random legal attacks (switching only when forced). The League ids battle the same way against League teams."}
 GYM_PAGES = {"HalfCheetah-v4": "half_cheetah", "Swimmer-v4": "swimmer", "Hopper-v4": "hopper", "Walker2d-v4": "walker2d", "Ant-v4": "ant",
              "Humanoid-v4": "humanoid", "HumanoidStandup-v4": "humanoid_standup"}
 
@@ -44,14 +48,14 @@ def _figure(src: str, alt: str, caption: str) -> list[str]:
     return [f"```{{figure}} {src}", f":alt: {alt}", ":width: 100%", "", caption, "```"]
 
 
-def _presets_block(presets: list[str]) -> str:
+def _presets_block(presets: list[str], caption: str = "Each preset at its base design, after a short seeded rollout.") -> str:
     if len(presets) == 1:
         p = presets[0]
         return _block("presets", _figure(f"visuals/{p}.webp", p, f"`{p}` at its base design, after a short seeded rollout."))
     body = ["::::{grid} 1 2 3 3", ":gutter: 2", ""]
     for p in presets:
         body += [":::{grid-item}", f"```{{figure}} visuals/{p}.webp", f":alt: {p}", "", f"`{p}`", "```", ":::", ""]
-    body += ["::::", "", "Each preset at its base design, after a short seeded rollout."]
+    body += ["::::", "", caption]
     return _block("presets", body)
 
 
@@ -76,7 +80,7 @@ def main() -> None:
         if not presets or not (vis / "designs.webp").exists():
             print(f"skip {family}: no visuals")
             continue
-        _insert(folder / "index.md", "presets", _presets_block(presets), r"^## At a glance")
+        _insert(folder / "index.md", "presets", _presets_block(presets, *([PRESET_CAPTIONS[family]] if family in PRESET_CAPTIONS else [])), r"^## At a glance")
         first = options.get("_panel", presets[0])   # the preset make_visuals.py draws the design panel for
         panel = _figure("visuals/designs.webp", f"{first} at its base design and at other designs", f"`{first}` after a short seeded rollout. {VARIANTS[kind]}")
         _insert(folder / "embodiment.md", "designs", _block("designs", panel), r"^## ")

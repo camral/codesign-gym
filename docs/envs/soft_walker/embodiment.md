@@ -11,7 +11,7 @@ So reshaping the vector to `(*grid, 7 + dim)` gives one row of fields per cell.
 :alt: SoftWalker-Beam3D at its base design and at other designs
 :width: 100%
 
-`SoftWalker-Beam3D` after a short seeded rollout. The base body and hand-made bodies: two legs (the middle of the bottom two rows removed), a lower body (the top rows removed), and only two actuation channels, alternating by column. Cells are coloured by actuation channel.
+`SoftWalker-Beam3D` after a short seeded rollout. The base body and hand-made bodies: two legs (the middle of the bottom two rows removed), a lower body (the top rows removed) and a shorter body (the back half removed).
 ```
 <!-- /visuals:designs -->
 

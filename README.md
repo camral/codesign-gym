@@ -4,6 +4,8 @@ Codesign Gym is a set of co-design benchmarks with a Gymnasium-like API.
 In co-design, you optimize two things together: the **design** of the agent (its body, layout or team) and its **control policy**.
 The API calls the design the *embodiment*.
 
+**Documentation: [codesign-gym.readthedocs.io](https://codesign-gym.readthedocs.io)**
+
 Contributors: see [CONTRIBUTORS.md](CONTRIBUTORS.md). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md) (agents: [AGENTS.md](AGENTS.md)).
 
 ## Basic Install

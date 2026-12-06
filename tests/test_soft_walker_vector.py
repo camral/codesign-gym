@@ -588,6 +588,22 @@ def test_render_frames_after_reset_vector_and_single() -> None:
         single.close()
 
 
+
+@pytest.mark.slow
+def test_first_render_in_a_fresh_process_succeeds() -> None:
+    """The first studio in a process must render (it once failed every frame with GL_INVALID_OPERATION until a second studio was made,
+    which the other render tests hid by warming the GL context). Runs in a fresh interpreter; any frame size passes (3D or 2D fallback)."""
+    code = (
+        "import codesign_gym as cg\n"
+        f"env, _ = cg.make_vec('SoftWalker-Beam3D', 1, device={DEVICE!r}, render_mode='rgb_array')\n"
+        "env.reset(seed=0)\n"
+        "frame = env.render(env_idx=0)\n"
+        "assert frame.ndim == 3 and frame.shape[2] == 3, frame.shape\n"
+        "print('shape', frame.shape)\n"
+    )
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr[-2000:]
+
 def _frame_design(driver):
     """Top row plus four corner legs (a thin frame, most cells empty)."""
     m = np.zeros(C.grid(driver), bool)

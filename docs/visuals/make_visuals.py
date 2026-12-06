@@ -12,8 +12,12 @@ Needs the `all` extra and a GPU box (MuJoCo, Warp, Soft Walker). Headless Linux:
 from __future__ import annotations
 
 import argparse
+import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import traceback
 from pathlib import Path
 
@@ -30,7 +34,8 @@ QUALITY = 80                    # WebP quality
 
 # family doc dir -> (env id prefixes, options, rollout steps before the frame, design variants). Options are make kwargs, except
 # "_actions": "zero" holds zero actions during the rollout (so a body stays near its rest pose and its shape reads clearly; the default
-# is seeded random actions); "_panel" names the preset for the design panel (default: the first). A "render_mode" overrides rgb_array: Racing and Microgrid use filament_3d, which draws the design (the car's
+# is seeded random actions); "_panel" names the preset for the design panel (default: the first). Pokemon designs nothing by default
+# (a random team per battle), so its panel designs the six species (TEAM_CONFIG). A "render_mode" overrides rgb_array: Racing and Microgrid use filament_3d, which draws the design (the car's
 # grip, tyres, engine and ballast; the PV panels, batteries and gensets), and falls back to the 2D view without a GPU context.
 FAMILIES = {
     "ball_catcher": (("BallCatcher-",), {"_actions": "zero"}, 8, "offsets"),
@@ -46,6 +51,8 @@ FAMILIES = {
     "mobile_env": (("Network-",), {}, 20, "sampled"),
     "f1tenth": (("Racing-",), {"render_mode": "filament_3d"}, 150, "sampled"),
     "robot_warehouse": (("Warehouse-",), {}, 30, "shuffled"),
+    # Pokemon renders battle replays as HTML: play one battle with random legal moves, then screenshot the replay in headless Chrome.
+    "pokenv": (("Pokenv-Random", "Pokenv-MaxPower", "Pokenv-Heuristic"), {"render_mode": "html", "_panel": "Pokenv-Random"}, 0, "teams"),
 }
 
 
@@ -82,7 +89,69 @@ def _build(env_id: str, kwargs: dict):
         return env, base, n
 
 
+CHROME = os.environ.get("CHROME") or next((c for c in ("google-chrome", "chromium", "chromium-browser") if shutil.which(c)), None)
+
+
+def html_screenshot(html: str, wait_ms: int = 8000) -> np.ndarray:
+    """A 1280x800 screenshot of an HTML page after `wait_ms` of (virtual) time, from headless Chrome."""
+    if CHROME is None:
+        raise RuntimeError("Pokemon screenshots need Chrome or Chromium (set CHROME=/path/to/chrome)")
+    turns = html.count("|turn|")
+    if turns:                                   # a Showdown replay: jump to the middle of the battle (it opens on its Play button)
+        seek = ("<script>window.addEventListener('load', function () { var t = setInterval(function () { try { var b = window.Replays && "
+                f"Replays.battle; if (b) {{ clearInterval(t); if (b.setMute) b.setMute(true); b.seekTurn({max(1, turns // 2)}, true); }} }} catch (e) {{}} }}, 200); }});"
+                "</script>")
+        html = html.replace("</body>", seek + "</body>") if "</body>" in html else html + seek
+    with tempfile.TemporaryDirectory() as tmp:
+        page, png = Path(tmp) / "replay.html", Path(tmp) / "shot.png"
+        page.write_text(html, encoding="utf-8")
+        subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars", "--window-size=1280,800",
+                        f"--virtual-time-budget={wait_ms}", f"--screenshot={png}", page.as_uri()], check=True, capture_output=True, timeout=180)
+        shot = np.asarray(Image.open(png).convert("RGB"))
+        return shot[:460] if turns else shot    # a replay: keep the battle, its log and the controls, not the page footer
+
+
+def team_config(env_id: str):
+    """The design-space config for Pokemon's design panel: the six species, in the id's format."""
+    from pokemon_codesign_env.configs import FormatConfig, SelectionMode, TeamSearchConfig
+    fmt = {"Pokenv-Random": "gen4customgame", "Pokenv-MaxPower": "gen6customgame", "Pokenv-Heuristic": "gen9customgame"}[env_id]
+    return TeamSearchConfig(format=FormatConfig.from_showdown(fmt), team_size=6, species=SelectionMode.OPTIMIZED)
+
+
+def battle_frame(env_id: str, kwargs: dict, design=None, seed: int = 0, max_steps: int = 3000, tries: int = 4) -> np.ndarray:
+    """Play one battle (random legal attacks, switching only when forced) and screenshot its HTML replay. A battle that runs past
+    `max_steps` (random play can stall) or a blank screenshot is retried with the next seed."""
+    for attempt in range(tries):
+        env, base = cg.make(env_id, **kwargs)
+        try:
+            obs, rejected, _ = env.reset(seed=seed + attempt) if design is None else env.reset(seed=seed + attempt, embodiment=design)
+            if _np(rejected).any():
+                raise ValueError(f"{env_id}: design rejected")
+            rng = np.random.default_rng(seed + attempt)
+            html = None
+            for step in range(max_steps):
+                legal = np.flatnonzero(obs["action_mask"])
+                moves = legal[legal >= 6]                  # 0-5 switch; attack when possible (random switching can loop forever)
+                obs, _, term, trunc, info = env.step(int(rng.choice(moves if len(moves) else legal)))
+                if bool(term) or bool(trunc):     # same-step autoreset: the finished battle's replay is in this step's info
+                    html = info.get("replay_html") or (info.get("final_info") or {}).get("replay_html") or env.render()
+                    break
+        finally:
+            env.close()
+        if not html:
+            print(f"    battle: no end in {max_steps} steps, retrying", flush=True)
+            continue
+        shot = html_screenshot(html, wait_ms=15000)
+        if shot.std() > 8:                        # a blank page (the replay did not load in time) is near-uniform
+            print(f"    battle: {step + 1} steps", flush=True)
+            return shot
+        print("    battle: blank screenshot, retrying", flush=True)
+    raise ValueError(f"{env_id}: no usable replay in {tries} tries")
+
+
 def rollout_frame(env_id: str, kwargs: dict, steps: int, design=None, seed: int = 0) -> np.ndarray:
+    if kwargs.get("render_mode") == "html":
+        return battle_frame(env_id, {k: v for k, v in kwargs.items() if not k.startswith("_")}, design, seed)
     zero = kwargs.get("_actions") == "zero"
     env, base, n = _build(env_id, {"render_mode": "rgb_array", **{k: v for k, v in kwargs.items() if not k.startswith("_")}})
     try:
@@ -134,6 +203,13 @@ def design_variants(env_id: str, kind: str, kwargs: dict) -> list[tuple[str, obj
             out += softwalker_variants(env, base)
         elif kind == "fingertips":
             out += fingertip_variants(env, base)
+        elif kind == "teams":
+            for k in range(20):
+                if len(out) >= 4:
+                    break
+                d = space.sample()
+                if _np(env.validate_embodiment(d)).all():
+                    out.append((f"sampled team {len(out)}", d))
         for t in (0.1, 0.2, 0.3, 0.5, 0.8, 1.0) * 10:
             if len(out) >= 4:
                 break
@@ -166,7 +242,7 @@ def fingertip_variants(env, base) -> list[tuple[str, object]]:
 
 
 def softwalker_variants(env, base) -> list[tuple[str, object]]:
-    """Hand-made bodies on Soft Walker's cell grid: two legs, a lower body, and channels alternating by column."""
+    """Hand-made bodies on Soft Walker's cell grid: two legs, a lower body and a shorter body (the back half removed)."""
     from envs.soft_walker import embodiment as E
     base = np.asarray(base, dtype=np.float64)
     out = []
@@ -183,8 +259,8 @@ def softwalker_variants(env, base) -> list[tuple[str, object]]:
         sl = E._slices(dim)
         legs = cells.copy(); legs[(y < 2) & (x >= 2) & (x < 6), sl["occupancy"]] = 0.0
         low = cells.copy(); low[y >= 4, sl["occupancy"]] = 0.0
-        alt = cells.copy(); alt[:, sl["channel"]] = (x % 2).reshape(-1, 1)
-        for label, c in (("two legs", legs), ("lower body", low), ("channels alternate by column", alt)):
+        short = cells.copy(); short[x >= shape[0] // 2, sl["occupancy"]] = 0.0
+        for label, c in (("two legs", legs), ("lower body", low), ("shorter body", short)):
             d = c.reshape(-1).astype(np.asarray(env.embodiment_space.low).dtype)
             if _np(env.validate_embodiment(d)).all():
                 out.append((label, d))
@@ -232,8 +308,9 @@ def run_family(family: str) -> list[str]:
         made.append(env_id)
         print(f"  {env_id}", flush=True)
     panel_id = kwargs.get("_panel", ids[0])
-    variants = design_variants(panel_id, kind, kwargs)
-    tiles = [(label, rollout_frame(panel_id, kwargs, steps, design=d)) for label, d in variants]
+    panel_kwargs = {**kwargs, "embodiment_config": team_config(panel_id)} if kind == "teams" else kwargs
+    variants = design_variants(panel_id, kind, panel_kwargs)
+    tiles = [(label, rollout_frame(panel_id, panel_kwargs, steps, design=d)) for label, d in variants]
     save(panel(tiles), out_dir / "designs.webp", 2 * PANEL_TILE)
     print(f"  designs: {[label for label, _ in variants]}", flush=True)
     return made
@@ -243,11 +320,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--family", nargs="*", default=list(FAMILIES), choices=list(FAMILIES))
     args = parser.parse_args()
-    if "soft_walker" in args.family:
-        # Soft Walker's 3D frames come from Newton's OpenGL viewer, which fails headless on some GPU boxes (GL_INVALID_OPERATION from
-        # every driver but Spring2D); draw its own 2D side view instead so all presets match.
-        import envs.soft_walker.render3d as R3
-        R3.make_renderer = lambda *args, **kwargs: None
     failed = []
     for family in args.family:
         print(family, flush=True)

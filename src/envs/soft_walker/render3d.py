@@ -237,11 +237,12 @@ def make_renderer(driver: str, fields: dict, design: np.ndarray, terrain: dict |
     if _unavailable is not None and not human:
         return None
     try:
-        renderer = NewtonRenderer(driver, fields, design, terrain, human=human)
-        if _anchor is None:  # Newton's GL objects live in pyglet's shared context, which dies with the last window
-            import pyglet
+        if _anchor is None:  # Newton's GL objects live in pyglet's shared context, which dies with the last window. Open it before the
+            import pyglet    # first studio: a studio made before it fails every frame with GL_INVALID_OPERATION (0x502) on headless EGL.
+            if not human and sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+                pyglet.options["headless"] = True
             _anchor = pyglet.window.Window(width=1, height=1, visible=False)
-        return renderer
+        return NewtonRenderer(driver, fields, design, terrain, human=human)
     except Exception as exc:  # no GL context / EGL, no display, missing package: fall back to the 2D renderer
         if human:
             raise
