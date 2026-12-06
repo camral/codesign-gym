@@ -53,7 +53,7 @@ The full documentation is in [`docs/`](docs/index.md):
 
 | Environment | Ids | Design | Control |
 |---|---|---|---|
-| [Ball Catcher](src/envs/ball_catcher/README.md) | `BallCatcher-Pitch`, `-Arc`, `-Fielding` | Arm link geometry | Catch a thrown ball |
+| [Ball Catcher](src/envs/ball_catcher/README.md) | `BallCatcher-Pitch`, `-Arc`, `-Fielding`, `-Overhead`, `-Spread`, `-OverheadPerturb`, `-OverheadPerturbSpread` | Arm link geometry | Catch a thrown ball |
 | [Solar Panel Cleaner](src/envs/panel_cleaner/README.md) | `SolarCleaner-Reach`, `-Stability`, `-Traverse` | Leg and arm link geometry | Walk to panels and clean them |
 | [Truck Unloading Line](src/envs/truck_unload/README.md) | `TruckUnload-Single`, `-Multi` | Column and arm lengths of each robot | Unload and stack boxes |
 | [Grasping Small Objects](src/envs/nerograsp/README.md) | `NeroGrasp-<Object>` (13 ids) | Fingertip meshes | Grasp and lift small objects |

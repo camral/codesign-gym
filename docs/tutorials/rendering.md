@@ -11,13 +11,14 @@ Without a render mode, `render()` returns `None`.
 | Soft Walker | Yes (3D view; 2D side view without OpenGL) | Newton's live viewer, showing one copy | — | Yes |
 | Warehouse | Yes | Jumanji's viewer, showing one copy | — | Yes |
 | Racing | Yes | A matplotlib window showing one copy | `web` | Yes |
-| LQ Structure, Wireless Network | Yes | A window for each copy | — | Yes |
+| LQ Structure | Yes | A window for each copy | — | Yes |
+| Wireless Network | Yes | One window, showing copy 0 | — | Yes |
 | Microgrid | Yes | A window for each copy | — | No |
 | Pokémon | No | No | `html` | Yes |
 
 Notes:
 
-- **Which copy `human` shows.** MuJoCo environments show copy `viz_env_id` (default 0; set it with `make_vec(..., viz_env_id=i)`) or the copy passed as `render(env_idx=i)`. Soft Walker, Warehouse and Racing show copy 0 or `render(env_idx=i)`.
+- **Which copy `human` shows.** MuJoCo environments show copy `viz_env_id` (default 0; set it with `make_vec(..., viz_env_id=i)`) or the copy passed as `render(env_idx=i)`. Soft Walker, Warehouse, Racing and Wireless Network show copy 0 or `render(env_idx=i)`.
 - **When `human` redraws.** MuJoCo, Soft Walker, Warehouse and Racing refresh the window on every `reset` and `step`. LQ Structure, Microgrid and Wireless Network redraw when you call `render()`.
 - **Before the first frame.** `render()` returns `None` before the first `reset`; Microgrid returns `None` until the first `step`.
 - **Headless machines.** `human` needs a display. For `rgb_array`, MuJoCo needs `MUJOCO_GL=egl`, and Soft Walker's 3D view needs EGL (it warns once and falls back to the 2D side view without it).

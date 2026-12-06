@@ -103,7 +103,11 @@ With `make_vec`, `validate_embodiment` returns a `(num_envs,)` bool array and ne
 | `ep_max_time` | Episode length (default 100) |
 | `seed_positions`, `seed_tx` | The base design's station positions and power |
 | `device` | PyTorch device (`"cpu"`, `"cuda"`, `"mps"`; default `"cpu"`) |
-| `interference_factor`, `handover_overhead`, `spatial_prior` | Channel SINR interference, handover throughput drop, and mobility prior |
+| `interference_factor`, `idle_interference` | Inter-cell interference weight in the SINR (0 = pure SNR) and the load factor of idle stations |
+| `handover_overhead` | Throughput drop on a newly connected link for one step |
+| `spatial_prior` | User mobility prior (`uniform`, `urban_hotspots`, `suburban_roads`, `motorway`) |
+| `building_shadowing_db` | Extra attenuation (dB) through buildings |
+| `hotspots`, `buildings`, `roads` | Prior geometry: `(cx, cy, sigma)` hotspots, `(x0, y0, x1, y1)` blocks and `(x0, y0, x1, y1, half_width)` road segments |
 
 ```python
 from codesign_gym import make

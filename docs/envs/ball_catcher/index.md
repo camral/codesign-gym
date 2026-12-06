@@ -20,7 +20,7 @@
 | Source | [`src/envs/ball_catcher`](../../../src/envs/ball_catcher) |
 
 The robot is a three-legged base carrying two arms. The left arm ends in a glove with a goal site inside it, and the
-right arm ends in a sphere. The presets share the robot and differ in the throw, the last three also change the field bounds, and add base perturbations:
+right arm ends in a sphere. The presets share the robot and differ in the throw. The last four (`Overhead`, `Spread`, `OverheadPerturb`, `OverheadPerturbSpread`) also change the field bounds, and the two `Perturb` presets push the base:
 
 | Id | Thrown from | Aimed at | Speed | Perturbation | Goal dwell |
 |---|---|---|---|---|---|
@@ -33,7 +33,7 @@ right arm ends in a sphere. The presets share the robot and differ in the throw,
 | `BallCatcher-OverheadPerturbSpread` | `(4, 0.5, 2)` m | A point within 2.0 m of `(0, 0.5, 7.5)` | `8.5 ± 1` m/s | `700 N` every 20 steps, held 4 | `2` s |
 
 All spreads are uniform and drawn per copy at every reset. In `Pitch` the launch velocity is solved so that the ball,
-under gravity, passes through the sampled point at the sampled time. In `Arc` and `Fielding` the ball is launched
+under gravity, passes through the sampled point at the sampled time. In every other preset the ball is launched
 straight at the sampled point and gravity bends it down, so it arrives well below the aim point. The robot can intercept
 the ball anywhere along its flight.
 

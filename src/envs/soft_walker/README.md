@@ -46,13 +46,13 @@ Dated sections and saved galleries below retain their historical provenance.
 
 ## Parallel environments
 
-Native Warp vectors now submit each environment's CUDA graph on an independent
-stream. All five physics drivers support `execution="auto"` (concurrent on CUDA,
-serial on CPU), `"parallel"` (CUDA required), or `"serial"` for comparison. Each
-environment keeps its own model, state and Newton/Krylov convergence criteria.
-Registered SoftWalker presets preserve per-cell embodiments, partial resets and
-rendering while using the same concurrent executor. The registered task runs on
-Warp only; use the engine factories directly for JAX.
+On CUDA (`execution="auto"` or `"parallel"`), registered SoftWalker presets run all
+lanes inside one batched multi-environment Warp solver (`BatchedSolidSolver` for
+Spring2D/Beam3D/HexFEM3D, `BatchedMPMSolver` for MPM2D/MPM3D) with persistent
+settling and step CUDA graphs and in-place per-lane design updates. On CPU, or with
+`execution="serial"`, each lane runs the scalar `NativeEnv` reference path. Per-cell
+embodiments, partial resets and rendering work on both paths. The registered task
+runs on Warp only; use the engine factories directly for JAX.
 
 JAX continues to batch physics through `jit(vmap(...))`. For the standard
 Gymnasium vector contract and wrappers, use
@@ -175,8 +175,8 @@ python viewer/terrain_editor.py --help
 
 `SoftWalker*` envs made with `render_mode="rgb_array"` return 3D frames (1280x800 RGB) drawn live by
 `viewer/view_newton.py` through `render3d.py`: blue checkered floor, black pits under gap platforms, grey stairs,
-a camera that tracks the body, particles for MPM and white-topped links for Beam3D. Newton (0.2.0) and pyglet
-are base dependencies; the interactive viewer above additionally needs `imgui-bundle`.
+a camera that tracks the body, particles for MPM and white-topped links for Beam3D. Newton (pinned to a git
+revision that supports MuJoCo 4.0.1), pyglet and `imgui-bundle` are base dependencies.
 
 Newton needs an OpenGL context. Without a display (e.g. a headless GPU box) it uses EGL. If no context can
 be opened, `render()` warns once and returns the 2D Pillow side view (`render.py`, 720x420) instead.

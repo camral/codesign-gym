@@ -16,12 +16,13 @@ Most environments run on this base install. A few need an extra step:
 | Environments | Extra step |
 |---|---|
 | Pokémon (`Pokenv-*`) | Node.js 22 or later, then `pip install -e './codesign-gym[showdown]'` and `codesign-gym-install-showdown`. See [Pokémon](envs/pokenv/index.md). |
-| Shape-shifting Hand (`RotateInHand-*`, `HandPickUp-*`) | `pip install -e './codesign-gym[morphhand]'` (with uv, add `--no-sources`). |
+| Shape-shifting Hand (`RotateInHand-*`, `HandPickUp-*`) | Install the MuJoCo Warp 4.0.1 collision fixes with `pip install -e './codesign-gym[morphhand]'`. |
 | Racing (`Racing-*`) | `pip install --no-deps jax-pf@git+https://github.com/hzheng40/jax_pf f1tenth_gym_jax@git+https://github.com/f1tenth/f1tenth_gym_jax` |
 | JAX on an NVIDIA GPU (Racing, Warehouse) | `codesign-gym-install-jax-gpu` |
 | Tests | `pip install -e './codesign-gym[dev]'`, then `pytest` |
+| RL tutorial (`notebooks/`) | `pip install -e './codesign-gym[tutorial]'` |
 
-The `morphhand` extra replaces `mujoco-warp` with a fork for every environment in that Python environment.
+The `morphhand` extra installs a [pinned MuJoCo Warp 4.0.1 fork](https://github.com/y-tsvetkov/mujoco_warp/commit/3831db998ac7df24f01ce6312862c28d027ad901) with the small-heightfield contact and GJK witness fixes. It applies to every MuJoCo environment in that Python environment and is also included in the `all` extra.
 
 Check the install:
 

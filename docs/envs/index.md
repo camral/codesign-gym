@@ -8,7 +8,7 @@ Made for co-design.
 
 | Environment | Ids | Design | Control |
 |---|---|---|---|
-| [Ball Catcher](ball_catcher/index.md) | `BallCatcher-Pitch`, `-Arc`, `-Fielding` | Link geometry | Catch a thrown ball |
+| [Ball Catcher](ball_catcher/index.md) | `BallCatcher-Pitch`, `-Arc`, `-Fielding`, `-Overhead`, `-Spread`, `-OverheadPerturb`, `-OverheadPerturbSpread` | Link geometry | Catch a thrown ball |
 | [Solar Panel Cleaner](panel_cleaner/index.md) | `SolarCleaner-Reach`, `-Stability`, `-Traverse` | Leg and arm link geometry | Walk to panels and clean them |
 | [Truck Unloading Line](truck_unload/index.md) | `TruckUnload-Single`, `-Multi` | Column and arm lengths of each robot | Unload and stack boxes |
 | [NeroGrasp](nerograsp/index.md) | `NeroGrasp-<Object>` (13 ids) | Fingertip meshes | Grasp and lift small objects |

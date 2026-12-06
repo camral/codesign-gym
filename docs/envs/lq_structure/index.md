@@ -16,6 +16,7 @@
 | Autoreset | Next step; partial reset supported |
 | Render modes | `rgb_array`, `human` |
 | Extra install | None |
+| Device | CPU by default; `device="cuda"` or `"mps"` runs the batched engine there |
 | Source | [`src/envs/lq_structure`](../../../src/envs/lq_structure) |
 
 ```{toctree}
