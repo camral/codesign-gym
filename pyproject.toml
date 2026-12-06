@@ -69,7 +69,7 @@ showdown = [
 ]
 # The F1TENTH vehicle co-design env wraps f1tenth_gym_jax (+ its git-only jax_pf LiDAR
 # ray-marcher). Both are pulled from git. Their older JAX bounds conflict with the
-# base package; the historical --no-deps setup is not validated against this stack.
+# base package, so this extra does not resolve: install flax, then both with --no-deps (README).
 f1tenth = [
     "jax-pf @ git+https://github.com/hzheng40/jax_pf",
     "f1tenth_gym_jax @ git+https://github.com/f1tenth/f1tenth_gym_jax",

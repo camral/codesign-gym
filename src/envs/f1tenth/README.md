@@ -21,6 +21,7 @@ The return is the distance driven along the centre line, negative when driving b
 ## Install
 
 ```bash
+pip install flax
 pip install --no-deps jax-pf@git+https://github.com/hzheng40/jax_pf f1tenth_gym_jax@git+https://github.com/f1tenth/f1tenth_gym_jax
 codesign-gym-install-jax-gpu        # optional, for an NVIDIA GPU
 ```

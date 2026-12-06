@@ -15,7 +15,7 @@
 | Mid-episode design changes | Yes |
 | Autoreset | Next step; partial reset supported |
 | Render modes | `rgb_array`, `human`, `web` |
-| Extra install | `f1tenth_gym_jax` and `jax_pf` from git, with `--no-deps` (see Install above) |
+| Extra install | `flax`, then `f1tenth_gym_jax` and `jax_pf` from git with `--no-deps` (see [Getting started](../../getting-started.md)) |
 | Source | [`src/envs/f1tenth`](../../../src/envs/f1tenth) |
 
 ```{toctree}

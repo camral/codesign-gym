@@ -139,7 +139,7 @@ Most environments run on the base install. A few need an extra step:
 | Environments | Extra step |
 |---|---|
 | Shape-shifting Hand (`RotateInHand-*`, `HandPickUp-*`) | Install the MuJoCo Warp 4.0.1 collision fixes with `pip install -e './codesign-gym[morphhand]'`. |
-| Racing (`Racing-*`) | `pip install --no-deps jax-pf@git+https://github.com/hzheng40/jax_pf f1tenth_gym_jax@git+https://github.com/f1tenth/f1tenth_gym_jax` |
+| Racing (`Racing-*`) | `pip install flax`, then `pip install --no-deps jax-pf@git+https://github.com/hzheng40/jax_pf f1tenth_gym_jax@git+https://github.com/f1tenth/f1tenth_gym_jax` |
 | JAX on an NVIDIA GPU (Racing, Warehouse) | `codesign-gym-install-jax-gpu` |
 | Pokémon (`Pokenv-*`) | Install Node.js 22 or later, then do the steps in [Pokémon](#pokémon). |
 | Tests | `pip install -e './codesign-gym[dev]'`, then `pytest` |
