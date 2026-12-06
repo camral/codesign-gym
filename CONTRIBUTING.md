@@ -28,7 +28,7 @@ fails under Conda, try `uv`.
 `all` installs every environment family plus `dev` (pytest) and `tutorial`; to work on one family, install its extra with `dev`,
 e.g. `'.[racing,dev]'`. With uv, `--no-sources` is needed whenever `hand` (or `all`) is included. Pokémon also needs Node.js 22+
 and `codesign-gym-install-showdown`, and JAX on an NVIDIA GPU (Racing, Warehouse) `codesign-gym-install-jax-gpu`. See
-"Additional Install Steps" in the README.
+[Getting started](docs/getting-started.md).
 
 ## 2. Make a branch
 

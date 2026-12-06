@@ -20,7 +20,7 @@ conda create -n cgym python=3.12 && conda activate cgym && pip install -e '.[all
 ```
 
 Use whichever environment already exists in the checkout; do not create a second one. Each environment family is an extra (`registry.EXTRAS`;
-`make()` names a missing one); `all` = every family + `dev` + `tutorial`. Install steps are in the README.
+`make()` names a missing one); `all` = every family + `dev` + `tutorial`. Install steps are in `docs/getting-started.md`.
 
 ## Commands
 
