@@ -16,6 +16,9 @@ import gymnasium as gym
 import numpy as np
 
 _NOT_A_DESIGN = "not a design"
+# Reproducibility tolerance: GPU envs sum in parallel in a run-dependent order, so the same seed can differ by round-off
+# (about 1e-15 in float64 on Soft Walker's CUDA path). Floats must agree to these; integers and bools exactly.
+RTOL, ATOL = 1e-6, 1e-9
 
 
 def _to_numpy(x: Any) -> Any:
@@ -39,8 +42,13 @@ def _leaves(x: Any) -> list[np.ndarray]:
 
 def _equal(a: Any, b: Any) -> bool:
     la, lb = _leaves(_to_numpy(a)), _leaves(_to_numpy(b))
-    return len(la) == len(lb) and all(x.shape == y.shape and np.array_equal(x, y, equal_nan=x.dtype.kind in "fc")
-                                      for x, y in zip(la, lb))
+    return len(la) == len(lb) and all(x.shape == y.shape and _leaf_equal(x, y) for x, y in zip(la, lb))
+
+
+def _leaf_equal(x: np.ndarray, y: np.ndarray) -> bool:
+    if x.dtype.kind in "fc" or y.dtype.kind in "fc":
+        return bool(np.allclose(x, y, rtol=RTOL, atol=ATOL, equal_nan=True))
+    return bool(np.array_equal(x, y))
 
 
 def _lane(x: Any, i: int) -> Any:
@@ -103,7 +111,8 @@ def check_env(env: Any, *, seed: int = 0, num_steps: int = 5) -> None:
       the base design and a per-copy list of ``None``;
     - ``step`` returns the Gymnasium 5-tuple with one reward, ``terminated`` and ``truncated`` per copy, and accepts
       ``embodiment=None``;
-    - the same seed gives the same observations and rewards;
+    - the same seed gives the same observations and rewards (floats to ``RTOL`` = 1e-6 / ``ATOL`` = 1e-9, so GPU
+      round-off from parallel sums passes; integers and bools exactly);
     - ``reset(options={"reset_mask": mask})`` leaves the unmasked copies alone (skipped when ``metadata`` sets
       ``supports_partial_reset`` to False or the autoreset mode is ``DISABLED``).
     """

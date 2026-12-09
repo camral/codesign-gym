@@ -101,6 +101,26 @@ class Unseeded(Toy):
                               options=options, embodiment=embodiment)
 
 
+class RoundOff(Toy):
+    """GPU-like round-off: the same seed differs by ~1e-15 between runs."""
+
+    def _reset(self, *, seed=None, options=None, embodiment=None):
+        obs, rejected, info = super()._reset(seed=seed, options=options, embodiment=embodiment)
+        return obs.astype(np.float64) + np.random.default_rng().uniform(-1e-15, 1e-15, obs.shape), rejected, info
+
+
+class Drifts(Toy):
+    """Same seed, observations off by 1e-3: a real reproducibility bug."""
+
+    def _reset(self, *, seed=None, options=None, embodiment=None):
+        obs, rejected, info = super()._reset(seed=seed, options=options, embodiment=embodiment)
+        return obs.astype(np.float64) + np.random.default_rng().uniform(-1e-3, 1e-3, obs.shape), rejected, info
+
+
+def test_round_off_passes():
+    check_env(RoundOff(3))
+
+
 class PartialResetsAll(Toy):
     def _reset(self, *, seed=None, options=None, embodiment=None):
         return super()._reset(seed=seed, options=None, embodiment=embodiment)
@@ -120,6 +140,7 @@ class RejectsNoneList(Toy):
     (TwoTupleReset, "must return (obs, embodiment_rejected, info)"),
     (ScalarReward, "reward must have shape"),
     (Unseeded, "reset(seed=s) twice"),
+    (Drifts, "reset(seed=s) twice"),
     (PartialResetsAll, "partial reset of copy 0 changed"),
     (RejectsNoneList, "reset(embodiment=[None] * num_envs) rejected"),
 ])
