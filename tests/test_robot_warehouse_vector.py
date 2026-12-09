@@ -277,3 +277,14 @@ def test_overlay_reports_actual_placed_shelf_count():
     lines = env._overlay_lines(0)
     assert f"{int(denser.sum())} shelves" in lines[0]
     env.close()
+
+
+def test_validate_never_raises_on_malformed_batches():
+    env, base = cg.make_vec("Warehouse-Small", num_envs=3)
+    for bad in ("x", 5, object(), [base] * 4, [base] * 2, [], np.stack([base] * 4), np.zeros((3, base.size, 2)), ["x"] * 3):
+        valid = np.asarray(env.validate_embodiment(bad))
+        assert valid.shape == (3,) and valid.dtype == bool and not valid.any(), repr(bad)[:40]
+    assert env.validate_embodiment([base, "x", None]).tolist() == [True, False, True]       # still judged per env
+    with pytest.raises(ValueError):
+        env.reset(seed=0, embodiment=[base] * 4)                                               # reset still raises
+    env.close()

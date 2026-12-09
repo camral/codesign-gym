@@ -755,3 +755,13 @@ def test_same_seed_design_and_actions_are_deterministic() -> None:
     else:
         np.testing.assert_allclose(obs_a, obs_b, rtol=1e-9, atol=1e-12)
         np.testing.assert_allclose(rew_a, rew_b, rtol=1e-9, atol=1e-12)
+
+
+def test_validate_never_raises_on_malformed_batches() -> None:
+    env, base = cg.make_vec("SoftWalker-Spring2D", num_envs=3, device="cpu")
+    malformed = ("x", 5, object(), [base] * 4, [base] * 2, [], np.stack([base] * 4),
+                 np.zeros((3, base.size, 2)), ["x"] * 3)
+    for bad in malformed:
+        valid = np.asarray(env.validate_embodiment(bad))
+        assert valid.shape == (3,) and valid.dtype == bool and not valid.any(), repr(bad)[:40]
+    assert env.validate_embodiment([base, "x", None]).tolist() == [True, False, True]

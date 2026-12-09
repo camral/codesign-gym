@@ -245,8 +245,18 @@ class SoftWalkerVectorEnv(CoDesignVecEnv):
         return (None if bundle is None else bundle.fields), errors
 
     def _validate_embodiment(self, embodiment: Any) -> np.ndarray:
-        """Structural checks plus the Warp builder's own rules, so validation and reset agree."""
-        return np.array([True if c is None else not self._resolve(c)[1] for c in self._split_embodiment(embodiment)], dtype=bool)
+        """Structural checks plus the Warp builder's own rules, so validation and reset agree.
+
+        Never raises: a batch of the wrong size or a value that is not a design is invalid for
+        every lane.
+        """
+        try:
+            designs = self._split_embodiment(embodiment)
+        except (TypeError, ValueError):
+            return np.zeros(self.num_envs, dtype=bool)
+        return np.array(
+            [True if c is None else not self._resolve(c)[1] for c in designs], dtype=bool
+        )
 
     def _action_mask_for(self, fields: dict, lane) -> np.ndarray:
         if self.driver == "beam":

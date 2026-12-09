@@ -133,3 +133,12 @@ def test_render_accepts_env_idx_and_checks_bounds(vec):
     assert venv.render(env_idx=0) is None
     with pytest.raises(IndexError):
         venv.render(env_idx=NUM_ENVS)
+
+
+def test_validate_never_raises_on_malformed_batches(vec):
+    venv, base = vec
+    for bad in ("x", 5, object(), [base] * (NUM_ENVS + 1), [base] * (NUM_ENVS - 1), [], ["x"] * NUM_ENVS):
+        valid = np.asarray(venv.validate_embodiment(bad))
+        assert valid.shape == (NUM_ENVS,) and valid.dtype == bool and not valid.any(), repr(bad)[:40]
+    with pytest.raises(ValueError):
+        venv.reset(seed=0, embodiment=[base] * (NUM_ENVS + 1))                                 # reset still raises

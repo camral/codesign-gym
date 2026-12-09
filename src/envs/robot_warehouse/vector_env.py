@@ -166,12 +166,14 @@ class RobotWarehouseVectorEnv(CoDesignVecEnv):
     def _validate_embodiment(self, embodiment: BatchedEmb) -> np.ndarray:
         """Validate a batch of designs; returns a boolean array of shape (num_envs,).
 
-        A ``None`` entry (no design supplied for that env) validates as True.
+        A ``None`` entry (no design supplied for that env) validates as True. Never raises: a batch of the wrong size or a
+        value that is not a design is invalid for every env.
         """
-        return np.array([
-            True if c is None else emb_mod.validate_embodiment(c, self.cfg)
-            for c in self._split_embodiment(embodiment)
-        ], dtype=bool)
+        try:
+            designs = self._split_embodiment(embodiment)
+        except (TypeError, ValueError):
+            return np.zeros(self.num_envs, dtype=bool)
+        return np.array([True if c is None else emb_mod.validate_embodiment(c, self.cfg) for c in designs], dtype=bool)
 
     def _split_embodiment(self, embodiment: BatchedEmb) -> List[Optional[np.ndarray]]:
         """Normalize the batched embodiment to a length-N list of ``(n_eligible,)`` masks / None."""

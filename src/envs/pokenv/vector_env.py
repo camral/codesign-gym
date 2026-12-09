@@ -91,9 +91,13 @@ class PokenvVectorEnv(CoDesignVecEnv):
         """Validate a batch of designs; returns a boolean array of shape ``(num_envs,)``.
 
         Dispatches the whole batch in one ``validate_embodiments`` call so Showdown's validator
-        checks all candidates together instead of N serial worker round-trips.
+        checks all candidates together instead of N serial worker round-trips. Never raises: a batch of the wrong size
+        or a value that is not a team is invalid for every env.
         """
-        designs = self._designs(embodiment)
+        try:
+            designs = self._designs(embodiment)
+        except (TypeError, ValueError):
+            return np.zeros(self.num_envs, dtype=bool)
         reasons = self._sharded.env_method("validate_embodiments", designs, indices=0)[0]
         return np.asarray([reason is None for reason in reasons], dtype=bool)
 

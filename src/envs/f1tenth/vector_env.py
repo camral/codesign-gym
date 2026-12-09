@@ -305,10 +305,12 @@ class F1TenthVectorEnv(CoDesignVecEnv):
     # Codesign API
     # ------------------------------------------------------------------ #
     def _validate_embodiment(self, embodiment: BatchedEmb) -> np.ndarray:
-        return np.array([
-            True if e is None else emb_mod.validate_embodiment(e, self.cfg)
-            for e in self._split_embodiment(embodiment)
-        ], dtype=bool)
+        """One bool per env; never raises (a batch of the wrong size or a value that is not a design is invalid)."""
+        try:
+            designs = self._split_embodiment(embodiment)
+        except (TypeError, ValueError):
+            return np.zeros(self.num_envs, dtype=bool)
+        return np.array([True if e is None else emb_mod.validate_embodiment(e, self.cfg) for e in designs], dtype=bool)
 
     def _split_embodiment(self, embodiment: BatchedEmb) -> List[Optional[np.ndarray]]:
         if embodiment is None:

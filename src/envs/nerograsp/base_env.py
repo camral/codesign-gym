@@ -814,7 +814,8 @@ class NeroBaseEnv(CoDesignVecEnv, MeshSwitchMujocoEnv):
         return values, meshes, rejected, records, tuple(reasons)
 
     def _fill_base(self, embodiment):
-        if isinstance(embodiment, list) and any(design is None for design in embodiment):
+        # Only a list of the right length is filled; any other is left for _validate_embodiment_batch to reject (ValueError).
+        if isinstance(embodiment, list) and len(embodiment) == len(self.base_embodiment) and any(design is None for design in embodiment):
             return [self.base_embodiment[i] if design is None else design for i, design in enumerate(embodiment)]
         return embodiment
 

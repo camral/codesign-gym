@@ -66,7 +66,10 @@ def base_embodiment(cfg: F1TenthConfig) -> EmbType:
 
 def validate_embodiment(embodiment: Any, cfg: F1TenthConfig) -> bool:
     """Structural check only: correct shape and within the design bounds."""
-    e = np.asarray(embodiment, dtype=np.float32)
+    try:
+        e = np.asarray(embodiment, dtype=np.float32)
+    except (TypeError, ValueError):
+        return False
     if e.shape != (5,) or not np.all(np.isfinite(e)):
         return False
     low, high = embodiment_bounds(cfg)

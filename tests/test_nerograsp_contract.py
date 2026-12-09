@@ -155,3 +155,15 @@ def test_every_used_convex_part_collides_in_every_world():
         assert parts[0] != parts[1] and tip_mass[0] != tip_mass[1]     # the two designs really differ
     finally:
         env.close()
+
+
+def test_validate_never_raises_on_a_none_list_of_the_wrong_length():
+    env, base = cg.make_vec("NeroGrasp-Thin", 2, use_cpu=True)          # one design per object group: len(base) designs
+    try:
+        for bad in ([None] * (len(base) + 1), [None] + list(base), "x", 5, object(), []):
+            valid = np.asarray(env.validate_embodiment(bad))
+            assert valid.shape == (2,) and not valid.any(), repr(bad)[:40]
+        with pytest.raises(ValueError, match="design dictionaries"):
+            env.reset(embodiment=[None] * (len(base) + 1))                # reset raises a clear ValueError, not IndexError
+    finally:
+        env.close()

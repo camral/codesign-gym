@@ -434,3 +434,13 @@ def test_step_vectorized_batch_embodiment_validation():
         np.testing.assert_allclose(env._designs, valid)
     finally:
         env.close()
+
+
+def test_validate_never_raises_on_malformed_batches():
+    env, base = cg.make_vec("Racing-Spielberg", num_envs=3)
+    for bad in ("x", 5, object(), [base] * 4, [base] * 2, [], np.stack([base] * 4), np.zeros((3, 5, 2)), ["x"] * 3):
+        valid = np.asarray(env.validate_embodiment(bad))
+        assert valid.shape == (3,) and valid.dtype == bool and not valid.any(), repr(bad)[:40]
+    assert env.validate_embodiment([base, "x", None]).tolist() == [True, False, True]       # still judged per env
+    with pytest.raises(ValueError):
+        env.reset(seed=0, embodiment=[base] * 4)                                               # reset still raises
