@@ -13,6 +13,8 @@
 ## Environment classes
 
 `make_vec` returns a subclass of {class}`core.codesign_vec_env.CoDesignVecEnv`. `make` wraps it in {class}`codesign_gym.SingleEnv`, which removes the batch axis.
+Both base classes are also importable from the public package, as `codesign_gym.CoDesignVecEnv` and `codesign_gym.CoDesignEnv`;
+environments in other packages should import them from there.
 
 ```{eval-rst}
 .. autoclass:: codesign_gym.SingleEnv
@@ -23,6 +25,14 @@
 
 .. autoclass:: core.codesign_env.CoDesignEnv
    :members: reset, step, validate_embodiment
+```
+
+## Checking an environment
+
+For environment authors ([Adding an environment](adding-an-environment.md)): the counterpart of Gymnasium's `check_env`.
+
+```{eval-rst}
+.. autofunction:: codesign_gym.utils.check_env
 ```
 
 ## 3D rendering helpers

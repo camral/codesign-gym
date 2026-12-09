@@ -8,6 +8,9 @@ parallelizes in its own way, so codesign_gym does not wrap envs in Gymnasium's
 Sync/Async vector envs; instead each environment provides a ``build_vec`` that returns its
 native vectorized form. ``make`` is simply ``make_vec`` with ``num_envs=1``. Both return
 ``(env, base_embodiment)``.
+
+Environment authors subclass :class:`CoDesignVecEnv` (or :class:`CoDesignEnv`), re-exported here from ``core``,
+and test their environment with :func:`codesign_gym.utils.check_env`.
 """
 
 from __future__ import annotations
@@ -16,12 +19,15 @@ import importlib
 from contextlib import contextmanager
 from typing import Any
 
+from core.codesign_env import CoDesignEnv
+from core.codesign_vec_env import CoDesignVecEnv
+
 from .registry import EXTRAS, REGISTRY
 from .single_env import SingleEnv
 
 __version__ = "1.0.0"
 
-__all__ = ["make", "make_vec", "SingleEnv", "REGISTRY", "list_envs"]
+__all__ = ["make", "make_vec", "SingleEnv", "REGISTRY", "list_envs", "CoDesignEnv", "CoDesignVecEnv"]
 
 
 def list_envs() -> list[str]:

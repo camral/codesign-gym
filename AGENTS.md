@@ -66,7 +66,11 @@ Headless MuJoCo needs `MUJOCO_GL=egl`.
 - `tests/test_gym_fidelity.py` tolerances are fixed. A failure means the physics changed; do not loosen them.
 - Do not edit `src/envs/soft_walker/engine/` (maintained separately).
 - Vendored code keeps its licence header (for example `src/core/render3d/_showcase.py`).
-- New environment: follow `docs/adding-an-environment.md`, register it in `src/codesign_gym/registry.py`, and add it to `CONTRIBUTORS.md`.
+- New environments live in their own repository, not here (like Gymnasium's third-party environments): start from the template
+  (github.com/camral/codesign-gym-env-template), follow `docs/adding-an-environment.md`, subclass `codesign_gym.CoDesignVecEnv`,
+  register ids in `codesign_gym.REGISTRY` on import, test with `codesign_gym.utils.check_env`, and list it via a PR adding a row
+  to `docs/third-party-environments.md`. Only add an environment to `src/envs/` (plus `registry.py` and `CONTRIBUTORS.md`) when a
+  maintainer asks for a bundled one.
 
 ## Finishing
 

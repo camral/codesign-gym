@@ -55,6 +55,7 @@ tutorials/index
 :caption: Environments
 
 envs/index
+third-party-environments
 ```
 
 ```{toctree}

@@ -2,6 +2,21 @@
 
 Thanks for helping. This page covers setup, tests, style and how to send a change.
 
+## New environments go in their own repository
+
+Like Gymnasium's [third-party environments](https://gymnasium.farama.org/environments/third_party_environments/), a new
+environment lives in its own repository and package. It depends on `codesign-gym`, subclasses `codesign_gym.CoDesignVecEnv`,
+adds its ids to `codesign_gym.REGISTRY` when imported, and is tested with `codesign_gym.utils.check_env`. Users install it next
+to `codesign-gym` and use the same `make` / `make_vec` API. You keep ownership of it: its code, dependencies, releases and issues.
+
+1. Start from the [environment template](https://github.com/camral/codesign-gym-env-template) and follow
+   [docs/adding-an-environment.md](docs/adding-an-environment.md).
+2. To list it in the docs, open a pull request here that adds one row to
+   [docs/third-party-environments.md](docs/third-party-environments.md).
+
+Pull requests to this repository are for the core API, the docs, and the environments already bundled here. The rest of this
+page is about those.
+
 ## 1. Set up
 
 Use Python 3.12 or newer. Pick one of the two options.
@@ -55,7 +70,8 @@ Rules for environments:
 - Do not edit the Soft Walker engine (`src/envs/soft_walker/engine/`). Report problems to its maintainer instead.
 - Vendored code keeps its licence header.
 
-To add a new environment, follow [docs/adding-an-environment.md](docs/adding-an-environment.md), and add yourself to [CONTRIBUTORS.md](CONTRIBUTORS.md).
+A new environment goes in its own repository (see the top of this page). Maintainers adding one to the bundled set follow the
+maintainers' section of [docs/adding-an-environment.md](docs/adding-an-environment.md) and add it to [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
 ## 4. Keep the API contract
 
