@@ -9,7 +9,7 @@ The API is [Gymnasium](https://gymnasium.farama.org) with one addition, the desi
 
 You need Python 3.12 or later. We recommend [uv](https://docs.astral.sh/uv/).
 
-```bash
+```bash 
 git clone https://github.com/camral/codesign-gym
 cd codesign-gym
 uv venv --python 3.12 && source .venv/bin/activate
